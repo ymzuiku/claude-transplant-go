@@ -17,8 +17,10 @@ claude-tg
 ## 使用
 
 1. 先在目标账号的 Desktop Code 中新建一条会话，确认目录存在。完全退出 Claude Desktop 及相关 CLI、后台任务，外部备份重要数据。
-2. 运行 `claude-tg accounts` 查看账号 UUID / 组织 UUID 及记录数。标记 [CLI] 仅表示本机 ~/.claude.json 的账号信息匹配。Desktop 登录可能不同，空目录可能是无效组合。
+2. 运行 `claude-tg accounts` 查看邮箱、组织和会话数。「当前命令行」来自 ~/.claude.json，「桌面版上次使用」来自 Desktop 的 config.json，两者可能不同。默认隐藏空目录并保留原编号，运行 `claude-tg accounts --all` 可查看完整 UUID 和路径。
 3. 运行 `claude-tg`，依次输入源、目标编号。检查预览，确认允许向目标账号及组织共享相关内容后输入 YES。重新打开 Desktop 查看结果。
+
+邮箱和组织名取自本地资料及配置备份，可能过期或缺失。用 `claude-tg name 4 "工作账号"` 添加本机备注，`claude-tg name 4 -` 删除备注。备注按账号与组织组合保存在用户配置目录下的 claude-tg/labels，独立于 Claude 数据。分享终端截图前请遮住邮箱。
 
 以下编号仅为示例。自动化时建议使用完整的账号 UUID/组织 UUID，目录增减会影响编号。
 

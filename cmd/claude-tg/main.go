@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -380,9 +380,10 @@ func run() error {
 	to := fs.String("to", "", "目标编号或 UUID")
 	dry := fs.Bool("dry-run", false, "只预览")
 	yes := fs.Bool("yes", false, "确认已完全退出 Claude Desktop 和 CLI，执行迁移或撤销")
+	details := fs.Bool("all", false, "显示空目录、完整 UUID 和数据路径")
 	ver := fs.Bool("version", false, "显示版本")
 	fs.Usage = func() {
-		fmt.Println("claude-tg [accounts | move | undo] [选项]\n默认交互选择并预览 Claude Desktop 本地 Code 会话迁移。")
+		fmt.Println("claude-tg [accounts | move | undo | name 编号 备注] [选项]\n默认交互选择并预览 Claude Desktop 本地 Code 会话迁移。")
 		fs.PrintDefaults()
 	}
 	if cmd == "help" {
@@ -399,7 +400,10 @@ func run() error {
 		fmt.Println("claude-tg", version)
 		return nil
 	}
-	if fs.NArg() != 0 || (cmd != "accounts" && cmd != "move" && cmd != "undo") || (*dry && *yes) || (cmd == "undo" && (*dry || *from != "" || *to != "")) {
+	if cmd == "name" && fs.NArg() != 2 {
+		return errors.New("用法：claude-tg name 编号 备注")
+	}
+	if (cmd != "name" && fs.NArg() != 0) || (cmd != "name" && cmd != "accounts" && cmd != "move" && cmd != "undo") || (*dry && *yes) || (cmd == "undo" && (*dry || *from != "" || *to != "")) {
 		return errors.New("参数无效，请查看 claude-tg --help")
 	}
 	var e error
@@ -414,25 +418,32 @@ func run() error {
 		return e
 	}
 	defer r.Close()
-	fmt.Println(*root)
+	if *details {
+		fmt.Println(*root)
+	}
 	var p plan
 	if cmd != "undo" {
 		all, e := accounts(*root)
 		if e != nil {
 			return e
 		}
-		var login struct {
-			OauthAccount struct{ AccountUUID, OrganizationUUID string }
-		}
-		if b, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
-			json.Unmarshal(b, &login)
-		}
-		for i, a := range all {
-			label := ""
-			if a.Key == login.OauthAccount.AccountUUID+"/"+login.OauthAccount.OrganizationUUID {
-				label = " [CLI]"
+
+		config, _ := os.UserConfigDir()
+		if cmd == "name" {
+			a, e := pick(all, fs.Arg(0))
+			if e != nil {
+				return e
 			}
-			fmt.Printf("%d  %s  %d 条%s\n", i+1, a.Key, len(a.Files), label)
+			if e = setLabel(config, a.Key, fs.Arg(1)); e != nil {
+				return e
+			}
+			fmt.Println("已更新本机备注。")
+		}
+		people := identitiesFor(home, *root, config, all)
+		info, err := os.Stdout.Stat()
+		people.show(all, *details, err == nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("NO_COLOR") == "")
+		if cmd == "name" {
+			return nil
 		}
 		if cmd == "accounts" {
 			return nil
@@ -441,14 +452,14 @@ func run() error {
 			return errors.New("--yes 需要明确 --from 和 --to")
 		}
 		if *from == "" {
-			*from = ask("源编号 > ")
+			*from = ask("从哪个账号移出？输入编号 > ")
 		}
 		a, e := pick(all, *from)
 		if e != nil {
 			return e
 		}
 		if *to == "" {
-			*to = ask("目标编号 > ")
+			*to = ask("移到哪个账号？输入编号 > ")
 		}
 		b, e := pick(all, *to)
 		if e != nil {
@@ -458,7 +469,18 @@ func run() error {
 		if e != nil {
 			return e
 		}
-		fmt.Printf("%s → %s\n可移动 %d 条\n", p.From, p.To, len(p.Items))
+		num := func(k string) int {
+			for i, v := range all {
+				if v.Key == k {
+					return i + 1
+				}
+			}
+			return 0
+		}
+		fmt.Printf("\n移出账号 [%d] %s\n接收账号 [%d] %s\n可移动 %d 条会话\n", num(p.From), people.describe(p.From), num(p.To), people.describe(p.To), len(p.Items))
+		if *dry {
+			fmt.Println("仅预览，未修改任何会话。")
+		}
 		if p.Unreadable > 0 {
 			fmt.Printf("目标有 %d 条不可解析，保留原文件，仅按文件名检查这些记录的冲突。\n", p.Unreadable)
 		}
