@@ -1,0 +1,525 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const version = "1.0.0"
+const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
+
+var id = regexp.MustCompile(uuid)
+var local = regexp.MustCompile(strings.Replace(uuid, "^", "^local_", 1))
+var input = bufio.NewScanner(os.Stdin)
+
+func ask(prompt string) string {
+	fmt.Print(prompt)
+	if input.Scan() {
+		return strings.TrimSpace(input.Text())
+	}
+	return ""
+}
+
+func discover() (string, error) {
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	paths := []string{filepath.Join(config, "Claude", "claude-code-sessions")}
+	if base := os.Getenv("LOCALAPPDATA"); base != "" {
+		for _, p := range []string{"Claude-Data/claude_*/claude-code-sessions", "Packages/Claude_*/LocalCache/Roaming/Claude/claude-code-sessions"} {
+			found, _ := filepath.Glob(filepath.Join(base, p))
+			paths = append(paths, found...)
+		}
+	}
+	var found []string
+	for _, p := range paths {
+		if f, e := os.Stat(p); e == nil && f.IsDir() {
+			found = append(found, p)
+		}
+	}
+	if len(found) != 1 {
+		return "", fmt.Errorf("请用 --root 指定 claude-code-sessions 目录，检测到 %v", found)
+	}
+	return found[0], nil
+}
+
+type account struct {
+	Key   string
+	Files []string
+}
+
+func dirs(root string) ([]string, error) {
+	list, e := os.ReadDir(root)
+	if e != nil {
+		return nil, e
+	}
+	var out []string
+	for _, f := range list {
+		if f.IsDir() && id.MatchString(f.Name()) {
+			out = append(out, f.Name())
+		}
+	}
+	return out, nil
+}
+
+func accounts(root string) ([]account, error) {
+	users, e := dirs(root)
+	if e != nil {
+		return nil, e
+	}
+	var all []account
+	for _, u := range users {
+		orgs, e := dirs(filepath.Join(root, u))
+		if e != nil {
+			return nil, e
+		}
+		for _, org := range orgs {
+			a := account{Key: u + "/" + org}
+			list, e := os.ReadDir(filepath.Join(root, a.Key))
+			if e != nil {
+				return nil, e
+			}
+			for _, f := range list {
+				if strings.HasSuffix(f.Name(), ".json") && local.MatchString(strings.TrimSuffix(f.Name(), ".json")) {
+					a.Files = append(a.Files, f.Name())
+				}
+			}
+			all = append(all, a)
+		}
+	}
+	return all, nil
+}
+func pick(all []account, s string) (account, error) {
+	var matches []account
+	for i, a := range all {
+		if fmt.Sprint(i+1) == s {
+			return a, nil
+		}
+		parts := strings.Split(a.Key, "/")
+		if len(s) >= 4 && (strings.HasPrefix(a.Key, s) || strings.HasPrefix(parts[1], s)) {
+			matches = append(matches, a)
+		}
+	}
+	if len(matches) != 1 {
+		return account{}, errors.New("请选择唯一的账号编号或账号/组织 UUID")
+	}
+	return matches[0], nil
+}
+
+type entry struct{ Name, Before, After string }
+type plan struct {
+	Unreadable int
+	From, To   string
+	Items      []entry
+	Skips      map[string]int
+}
+
+func hash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+func read(r *os.Root, name string) ([]byte, error) {
+	f, e := r.Lstat(name)
+	if e != nil {
+		return nil, e
+	}
+	if !f.Mode().IsRegular() {
+		return nil, fmt.Errorf("非普通文件 %s", name)
+	}
+	return r.ReadFile(name)
+}
+func convert(b []byte, name string) ([]byte, string, string) {
+	var m map[string]json.RawMessage
+	var v struct {
+		SessionID, CliSessionID, ScheduledTaskID, NotifySessionID, ForkedFromSessionID, SSHRemoteTranscriptPath string
+		SSHConfig                                                                                               any
+	}
+	if json.Unmarshal(b, &v) != nil || json.Unmarshal(b, &m) != nil || v.SessionID+".json" != name || !id.MatchString(v.CliSessionID) {
+		return nil, "", "记录格式不支持"
+	}
+	if v.ScheduledTaskID != "" || v.NotifySessionID != "" || v.ForkedFromSessionID != "" || v.SSHConfig != nil || v.SSHRemoteTranscriptPath != "" {
+		return nil, v.CliSessionID, "任务、分支或远程会话"
+	}
+	for _, k := range []string{"error", "errorAt", "priorErrorMark"} {
+		delete(m, k)
+	}
+	m["bridgeSessionIds"] = json.RawMessage("[]")
+	out, _ := json.Marshal(m)
+	return out, v.CliSessionID, ""
+}
+func preview(r *os.Root, a, b account, pool string) (plan, error) {
+	p := plan{From: a.Key, To: b.Key, Skips: map[string]int{}}
+	if a.Key == b.Key {
+		return p, errors.New("源和目标相同")
+	}
+	projects, e := os.ReadDir(pool)
+	if e != nil {
+		return p, e
+	}
+	logs := map[string]int{}
+	for _, d := range projects {
+		if !d.IsDir() {
+			continue
+		}
+		files, e := os.ReadDir(filepath.Join(pool, d.Name()))
+		if e != nil {
+			return p, e
+		}
+		for _, f := range files {
+			if f.Type().IsRegular() && strings.HasSuffix(f.Name(), ".jsonl") {
+				logs[strings.TrimSuffix(f.Name(), ".jsonl")]++
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, name := range b.Files {
+		data, e := read(r, b.Key+"/"+name)
+		if e != nil {
+			return p, e
+		}
+		var v struct{ CliSessionID string }
+		if json.Unmarshal(data, &v) != nil {
+			seen[name] = true
+			p.Unreadable++
+			continue
+		}
+		seen[name] = true
+		seen[v.CliSessionID] = true
+	}
+	for _, name := range a.Files {
+		data, e := read(r, a.Key+"/"+name)
+		if e != nil {
+			return p, e
+		}
+		out, s, reason := convert(data, name)
+		switch {
+		case reason != "":
+			p.Skips[reason]++
+		case seen[name] || seen[s]:
+			p.Skips["重复或冲突"]++
+		case logs[s] != 1:
+			p.Skips["本地对话文件缺失或不唯一"]++
+		default:
+			seen[s] = true
+			p.Items = append(p.Items, entry{name, hash(data), hash(out)})
+		}
+	}
+	return p, nil
+}
+
+const state = ".claude-tg"
+
+// Publish a complete file without replacing an existing destination.
+func publish(r *os.Root, path string, data []byte) error {
+	tmp := state + "/tmp-" + fmt.Sprint(time.Now().UnixNano())
+	f, e := r.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
+	}
+	defer r.Remove(tmp)
+	_, e = f.Write(data)
+	if e == nil {
+		e = f.Sync()
+	}
+	e = errors.Join(e, f.Close())
+	if e != nil {
+		return e
+	}
+	return r.Link(tmp, path)
+}
+func check(r *os.Root, path, want string) error {
+	b, e := read(r, path)
+	if e != nil {
+		return e
+	}
+	if hash(b) != want {
+		return fmt.Errorf("文件已变化，已停止 %s", path)
+	}
+	return nil
+}
+func apply(r *os.Root, p plan) error {
+	dir := state + "/" + time.Now().UTC().Format("20060102T150405.000000000")
+	if e := r.Mkdir(dir, 0700); e != nil {
+		return e
+	}
+	data, _ := json.Marshal(p)
+	if e := publish(r, dir+"/plan.json", data); e != nil {
+		return e
+	}
+	for _, x := range p.Items {
+		src, dst, backup := p.From+"/"+x.Name, p.To+"/"+x.Name, dir+"/"+x.Name
+		b, e := read(r, src)
+		if e != nil {
+			return e
+		}
+		out, _, _ := convert(b, x.Name)
+		if hash(b) != x.Before || hash(out) != x.After {
+			return fmt.Errorf("预览后源记录已变化 %s", src)
+		}
+		if e = publish(r, backup, b); e != nil {
+			return e
+		}
+		if e = publish(r, dst, out); e != nil {
+			return e
+		}
+		// Only marked destinations belong to us. A collision must never be undone.
+		if e = publish(r, backup+".placed", nil); e != nil {
+			return e
+		}
+		if e = check(r, dst, x.After); e != nil {
+			return e
+		}
+		if e = check(r, src, x.Before); e != nil {
+			return e
+		}
+		if e = r.Remove(src); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func undo(r *os.Root) error {
+	f, e := r.Open(state)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	list, e := f.ReadDir(-1)
+	if e != nil {
+		return e
+	}
+	dir := ""
+	for _, d := range list {
+		path := state + "/" + d.Name()
+		if !d.IsDir() || path <= dir {
+			continue
+		}
+		if _, e = r.Stat(path + "/plan.json"); e != nil {
+			continue
+		}
+		if _, e = r.Stat(path + "/undone"); errors.Is(e, os.ErrNotExist) {
+			dir = path
+		}
+	}
+	if dir == "" {
+		return errors.New("没有可撤销的迁移")
+	}
+	data, e := read(r, dir+"/plan.json")
+	if e != nil {
+		return e
+	}
+	var p plan
+	valid := func(k string) bool {
+		parts := strings.Split(k, "/")
+		return len(parts) == 2 && id.MatchString(parts[0]) && id.MatchString(parts[1])
+	}
+	if json.Unmarshal(data, &p) != nil || !valid(p.From) || !valid(p.To) || strings.EqualFold(p.From, p.To) {
+		return errors.New("备份清单无效")
+	}
+	for _, x := range p.Items {
+		if !strings.HasSuffix(x.Name, ".json") || !local.MatchString(strings.TrimSuffix(x.Name, ".json")) {
+			return errors.New("记录名称无效")
+		}
+		src, dst, backup := p.From+"/"+x.Name, p.To+"/"+x.Name, dir+"/"+x.Name
+		if _, e = r.Stat(backup + ".placed"); errors.Is(e, os.ErrNotExist) {
+			continue
+		} else if e != nil {
+			return e
+		}
+		if e = check(r, backup, x.Before); e != nil {
+			return e
+		}
+		if e = check(r, dst, x.After); e != nil && !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+		if e = check(r, src, x.Before); errors.Is(e, os.ErrNotExist) {
+			b, e := read(r, backup)
+			if e != nil {
+				return e
+			}
+			if e = publish(r, src, b); e != nil {
+				return e
+			}
+		} else if e != nil {
+			return e
+		}
+		if e = check(r, src, x.Before); e != nil {
+			return e
+		}
+		if e = check(r, dst, x.After); e == nil {
+			if e = r.Remove(dst); e != nil {
+				return e
+			}
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+	}
+	return publish(r, dir+"/undone", nil)
+}
+
+func run() error {
+	args := os.Args[1:]
+	cmd := "move"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd = args[0]
+		args = args[1:]
+	}
+	fs := flag.NewFlagSet("claude-tg", flag.ContinueOnError)
+	root := fs.String("root", "", "claude-code-sessions 目录")
+	home, _ := os.UserHomeDir()
+	pool := fs.String("projects", filepath.Join(home, ".claude", "projects"), "本地对话目录")
+	from := fs.String("from", "", "源编号或 UUID")
+	to := fs.String("to", "", "目标编号或 UUID")
+	dry := fs.Bool("dry-run", false, "只预览")
+	yes := fs.Bool("yes", false, "确认已完全退出 Claude Desktop 和 CLI，执行迁移或撤销")
+	ver := fs.Bool("version", false, "显示版本")
+	fs.Usage = func() {
+		fmt.Println("claude-tg [accounts | move | undo] [选项]\n默认交互选择并预览 Claude Desktop 本地 Code 会话迁移。")
+		fs.PrintDefaults()
+	}
+	if cmd == "help" {
+		fs.Usage()
+		return nil
+	}
+	if e := fs.Parse(args); e != nil {
+		if errors.Is(e, flag.ErrHelp) {
+			return nil
+		}
+		return e
+	}
+	if *ver {
+		fmt.Println("claude-tg", version)
+		return nil
+	}
+	if fs.NArg() != 0 || (cmd != "accounts" && cmd != "move" && cmd != "undo") || (*dry && *yes) || (cmd == "undo" && (*dry || *from != "" || *to != "")) {
+		return errors.New("参数无效，请查看 claude-tg --help")
+	}
+	var e error
+	if *root == "" {
+		*root, e = discover()
+		if e != nil {
+			return e
+		}
+	}
+	r, e := os.OpenRoot(*root)
+	if e != nil {
+		return e
+	}
+	defer r.Close()
+	fmt.Println(*root)
+	var p plan
+	if cmd != "undo" {
+		all, e := accounts(*root)
+		if e != nil {
+			return e
+		}
+		var login struct {
+			OauthAccount struct{ AccountUUID, OrganizationUUID string }
+		}
+		if b, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
+			json.Unmarshal(b, &login)
+		}
+		for i, a := range all {
+			label := ""
+			if a.Key == login.OauthAccount.AccountUUID+"/"+login.OauthAccount.OrganizationUUID {
+				label = " [CLI]"
+			}
+			fmt.Printf("%d  %s  %d 条%s\n", i+1, a.Key, len(a.Files), label)
+		}
+		if cmd == "accounts" {
+			return nil
+		}
+		if *yes && (*from == "" || *to == "") {
+			return errors.New("--yes 需要明确 --from 和 --to")
+		}
+		if *from == "" {
+			*from = ask("源编号 > ")
+		}
+		a, e := pick(all, *from)
+		if e != nil {
+			return e
+		}
+		if *to == "" {
+			*to = ask("目标编号 > ")
+		}
+		b, e := pick(all, *to)
+		if e != nil {
+			return e
+		}
+		p, e = preview(r, a, b, *pool)
+		if e != nil {
+			return e
+		}
+		fmt.Printf("%s → %s\n可移动 %d 条\n", p.From, p.To, len(p.Items))
+		if p.Unreadable > 0 {
+			fmt.Printf("目标有 %d 条不可解析，保留原文件，仅按文件名检查这些记录的冲突。\n", p.Unreadable)
+		}
+		for k, n := range p.Skips {
+			fmt.Printf("跳过 %d 条 · %s\n", n, k)
+		}
+		if len(b.Files) == 0 {
+			fmt.Println("注意：空目录可能是切换账号时产生的无效组合，请核对目标。")
+		}
+		if *dry || len(p.Items) == 0 {
+			return nil
+		}
+	} else {
+		fmt.Println("撤销最近一次本地迁移")
+	}
+	if !*yes && ask("请完全退出 Claude Desktop 和 CLI，核对账号及数据共享权限，输入 YES 确认 > ") != "YES" {
+		fmt.Println("已取消")
+		return nil
+	}
+	if e = r.MkdirAll(state, 0700); e != nil {
+		return e
+	}
+	if e = r.Mkdir(state+"/lock", 0700); e != nil {
+		return fmt.Errorf("无法获取迁移锁 %w", e)
+	}
+	defer r.Remove(state + "/lock")
+	if cmd == "undo" {
+		e = undo(r)
+	} else {
+		current, err := accounts(*root)
+		if err != nil {
+			return err
+		}
+		a, err := pick(current, p.From)
+		if err != nil {
+			return err
+		}
+		b, err := pick(current, p.To)
+		if err != nil {
+			return err
+		}
+		fresh, err := preview(r, a, b, *pool)
+		if err != nil {
+			return err
+		}
+		before, _ := json.Marshal(p)
+		after, _ := json.Marshal(fresh)
+		if !bytes.Equal(before, after) {
+			return errors.New("预览后记录发生变化，请重新运行")
+		}
+		e = apply(r, p)
+	}
+	if e != nil {
+		return e
+	}
+	fmt.Println("完成，请重新打开 Claude Desktop。备份位于", filepath.Join(*root, state))
+	return nil
+}
+func main() {
+	if e := run(); e != nil {
+		fmt.Fprintln(os.Stderr, e)
+		os.Exit(1)
+	}
+}
