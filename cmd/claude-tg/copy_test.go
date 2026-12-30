@@ -90,6 +90,15 @@ func TestIndependentCopy(t *testing.T) {
 	if len(previewCopy().Items) != 0 {
 		t.Fatal("duplicate")
 	}
+	var edited map[string]json.RawMessage
+	must(t, json.Unmarshal(data, &edited))
+	delete(edited, "claudeTgSourceId")
+	stripped, e := json.Marshal(edited)
+	must(t, e)
+	must(t, r.WriteFile(file, stripped, 0600))
+	if len(previewCopy().Items) != 0 {
+		t.Fatal("duplicate after metadata rewrite")
+	}
 	must(t, r.WriteFile(project+n+".jsonl", []byte("new"), 0600))
 	must(t, check(r, project+c+".jsonl", hash([]byte(log))))
 	must(t, r.WriteFile(file, []byte("changed"), 0600))
@@ -98,6 +107,9 @@ func TestIndependentCopy(t *testing.T) {
 	}
 	must(t, r.WriteFile(file, data, 0600))
 	must(t, undo(r))
+	if len(previewCopy().Items) != 1 {
+		t.Fatal("undo prevented re-copy")
+	}
 	must(t, check(r, src+"/"+name, hash([]byte(raw))))
 	must(t, check(r, project+n+".jsonl", hash([]byte("new"))))
 	if _, e := r.Stat(file); !os.IsNotExist(e) {

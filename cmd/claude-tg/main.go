@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.3.0"
+const version = "1.3.1"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -126,6 +126,8 @@ type plan struct {
 	Copy       bool
 	Pool       string
 	Excluded   int
+	latest     int64
+	quick      bool
 	Unreadable int
 	From, To   string
 	Items      []entry
@@ -207,6 +209,11 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 		seen[name] = true
 		seen[v.CliSessionID] = true
 		copied[v.ClaudeTgSourceID] = true
+	}
+	if spec.Copy {
+		if e := receiptCopies(r, b.Key, seen, copied); e != nil {
+			return p, e
+		}
 	}
 	for _, name := range a.Files {
 		data, e := read(r, a.Key+"/"+name)

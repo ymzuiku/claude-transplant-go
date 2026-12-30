@@ -62,6 +62,23 @@ func TestGuide(t *testing.T) {
 			}
 		})
 	}
+	for _, name := range all[0].Files {
+		file := src + "/" + name
+		b, e := read(r, file)
+		must(t, e)
+		b = []byte(strings.Replace(string(b), "lastActivityAt\":", "lastActivityAt\":1,\"old\":", 1))
+		must(t, r.WriteFile(file, b, 0600))
+	}
+	input = bufio.NewScanner(strings.NewReader("1\n2\n\n\n\n\nYES\n"))
+	if _, _, e := guide(r, all, identities{}, filepath.Join(root, "projects"), true); e != cancelled {
+		t.Fatal("empty preview did not exit")
+	}
+	input = bufio.NewScanner(strings.NewReader("1\n2\n\n\n\n5\nYES\n"))
+	p, _, e := guide(r, all, identities{}, filepath.Join(root, "projects"), true)
+	must(t, e)
+	if len(p.Items) != 5 {
+		t.Fatal("latest shortcut")
+	}
 	if _, e := r.Stat(state); !os.IsNotExist(e) {
 		t.Fatal("preview wrote state")
 	}

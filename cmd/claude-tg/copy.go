@@ -238,3 +238,56 @@ func placeCopy(r *os.Root, p plan, x entry, b []byte, backup string) error {
 	}
 	return publish(r, backup+".placed", nil)
 }
+
+// Desktop may discard custom metadata. Only count a placement while its
+// session ID or filename is still present in this destination.
+func receiptCopies(r *os.Root, destination string, seen, copied map[string]bool) error {
+	f, e := r.Open(state)
+	if errors.Is(e, os.ErrNotExist) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	dirs, e := f.ReadDir(-1)
+	if e != nil {
+		return e
+	}
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		dir := state + "/" + d.Name() + "/"
+		if _, e := r.Stat(dir + "undone"); e == nil {
+			continue
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+		data, e := read(r, dir+"plan.json")
+		if errors.Is(e, os.ErrNotExist) {
+			continue
+		}
+		if e != nil {
+			return e
+		}
+		var prior plan
+		if json.Unmarshal(data, &prior) != nil {
+			return errors.New(tr("Invalid backup manifest", "备份清单无效"))
+		}
+		if !prior.Copy || prior.To != destination {
+			continue
+		}
+		for _, x := range prior.Items {
+			if !(seen[x.Target] || seen[x.NewCLI]) || !id.MatchString(x.CLI) || !local.MatchString(strings.TrimSuffix(x.Name, ".json")) {
+				continue
+			}
+			if _, e := r.Stat(dir + x.Name + ".placed"); e == nil {
+				copied[x.CLI] = true
+			} else if !errors.Is(e, os.ErrNotExist) {
+				return e
+			}
+		}
+	}
+	return nil
+}

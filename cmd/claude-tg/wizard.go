@@ -191,10 +191,16 @@ restart:
 		if e != nil {
 			return p, spec, e
 		}
+		quick := false
 		for {
-			spec, e = chooseScope(action == 1, time.Now())
-			if e != nil {
-				return p, spec, e
+			if quick {
+				spec = selection{Copy: action == 1, Limit: 5}
+				quick = false
+			} else {
+				spec, e = chooseScope(action == 1, time.Now())
+				if e != nil {
+					return p, spec, e
+				}
 			}
 			p, e = selectPlan(r, a, b, pool, spec)
 			if e != nil {
@@ -242,7 +248,31 @@ restart:
 				fmt.Printf("  %s  %s\n", date, string(title))
 			}
 			if len(p.Items) == 0 {
-				fmt.Println(tr("No matches. Try a different range or enter q to quit.", "没有符合条件的会话。请重新选择范围，或输入 q 退出。"))
+				fmt.Println(tr("No matching sessions. Nothing was changed.", "没有符合条件的会话，未做任何更改。"))
+				if p.latest > 0 {
+					fmt.Printf(tr("Latest available activity: %s\n", "最近一条可用会话的活动时间：%s\n"), time.UnixMilli(p.latest).Format("2006-01-02 15:04 MST"))
+				}
+				for {
+					prompt := tr("r: change range · b: restart · Enter: exit > ", "r 重选范围，b 重新开始，回车退出 > ")
+					if p.quick {
+						prompt = tr("5: preview latest 5 · ", "5 预览最新 5 条，") + prompt
+					}
+					key, err := answer(prompt, "")
+					if err != nil || key == "" {
+						return p, spec, cancelled
+					}
+					if key == "5" && p.quick {
+						quick = true
+						break
+					}
+					if key == "r" {
+						break
+					}
+					if key == "b" {
+						people.show(all, details, false)
+						continue restart
+					}
+				}
 				continue
 			}
 			fmt.Println(tr("Quit Claude Desktop and CLI first. Verify the destination has permission to access these sessions.", "请先退出 Claude 桌面版和命令行，确认接收账号有权访问这些会话。"))

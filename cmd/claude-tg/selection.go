@@ -57,7 +57,15 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 	sort.SliceStable(p.Items, func(i, j int) bool { return p.Items[i].Active > p.Items[j].Active })
 	kept := p.Items[:0]
 	selected := 0
-	for _, x := range p.Items {
+	for i, x := range p.Items {
+		if x.Active > 0 && (!s.Copy || !copied[x.CLI]) {
+			if p.latest == 0 {
+				p.latest = x.Active
+			}
+			if i < 5 {
+				p.quick = true
+			}
+		}
 		if (s.Since != 0 || s.Limit != 0) && (x.Active <= 0 || x.Active < s.Since) || s.Limit > 0 && selected >= s.Limit {
 			p.Excluded++
 			continue

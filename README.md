@@ -12,11 +12,13 @@ claude-tg --zh --help # 中文帮助
 
 Choose the source and destination, then copy or move. The interactive default **copies the last 2 days** (48 hours of activity). You can also select all eligible sessions or the latest N. Check the preview, quit Claude Desktop and CLI, and type YES to apply. At confirmation, Enter cancels, r changes the range, and b starts over. Use q to exit. Confirm your destination is authorized to access these conversations. Back up important files first.
 
+Repeated copies skip existing copies identified by source metadata or a local receipt and a matching destination record. Later changes are not synced.
+
 Direct commands keep their original defaults. With no filter, `--copy` selects the latest 10 and a move selects all eligible records. `claude-tg undo` reverses the most recent batch. For copies it removes unchanged sidebar entries and retains transcript files.
 
 ## 中文向导
 
-运行 `claude-tg --zh`，依次选择来源和接收账号。按回车默认选择复制、按天数、最近 2 天（过去 48 小时）。也可以选择全部符合条件的会话或最新若干条。预览时输入 `r` 重选范围、`b` 重新开始、回车取消，只有输入 `YES` 才会执行。没有匹配时可重选范围或输入 `q` 退出。其他命令也支持 `--zh`，例如 `claude-tg --zh accounts`。
+运行 `claude-tg --zh`，依次选择来源和接收账号。按回车默认选择复制、按天数、最近 2 天（过去 48 小时）。也可以选择全部符合条件的会话或最新若干条。预览时输入 `r` 重选范围、`b` 重新开始、回车取消，只有输入 `YES` 才会执行。没有匹配时按回车退出，按 r 重选范围，若显示 5 则可直接预览最新 5 条。其他命令也支持 `--zh`，例如 `claude-tg --zh accounts`。
 
 用 `claude-tg` 在同一台电脑的 Claude Desktop 账号之间复制或移动本地 Code 侧边栏记录。纯 Go，运行时不访问网络。参考 [Vitaliy Hayda 的 claude-transplant](https://github.com/vitaliyhayda/claude-transplant)，保留 MIT 许可。
 
@@ -46,7 +48,7 @@ claude-tg --from 1 --to 4 --copy --days 2 --limit 10
 ```
 
 - `--copy` 保留源记录，不指定范围时默认最新 10 条。指定 `--days` 后没有默认条数限制，可再加 `--limit`。去掉 `--copy` 即移动，移动不加范围时仍会选中全部合格记录。
-- 按最后活动时间从新到旧排列，缺失时用创建时间。1 天为滚动 24 小时。筛选时排除无时间的记录。先在符合迁移条件的记录中选取，再跳过目标里仍有来源标记的副本，不自动补入更早的会话。
+- 按最后活动时间从新到旧排列，缺失时用创建时间。1 天为滚动 24 小时。筛选时排除无时间的记录。先在符合迁移条件的记录中选取，再跳过目标中有来源标记或能通过本地复制清单确认的副本，不自动补入更早的会话。
 - 复制会生成新的 Desktop 和 CLI 会话 ID，复制本地 JSONL 及同名子目录，移除对话的 bridge-session 事件。项目工作区、外部路径和历史消息中引用的文件仍为原路径。预览只统计候选，写入时如遇损坏的对话或不支持的链接会停止。请先退出客户端，确认有足够磁盘空间。
 - `claude-tg undo` 对复制只撤回未变化的目标侧边栏记录，副本对话文件和关联目录保留在本机，方便恢复。源会话始终保留。
 
