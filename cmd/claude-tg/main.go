@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.3.2"
+const version = "1.3.3"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -267,7 +267,9 @@ func check(r *os.Root, path, want string) error {
 	}
 	return nil
 }
-func apply(r *os.Root, p plan) error {
+func apply(r *os.Root, p plan) (err error) {
+	progress := consoleProgress(p)
+	defer func() { progress.finish(err == nil && progress.count == progress.total) }()
 	if p.Copy {
 		if e := prepareCopies(r, &p); e != nil {
 			return e
@@ -291,6 +293,7 @@ func apply(r *os.Root, p plan) error {
 			if e = placeCopy(r, p, x, b, backup); e != nil {
 				return e
 			}
+			progress.advance()
 			continue
 		}
 		out, _, _ := convert(b, x.Name)
@@ -316,6 +319,7 @@ func apply(r *os.Root, p plan) error {
 		if e = r.Remove(src); e != nil {
 			return e
 		}
+		progress.advance()
 	}
 	return nil
 }

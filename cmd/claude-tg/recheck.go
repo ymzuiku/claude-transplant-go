@@ -80,6 +80,7 @@ func transfer(r *os.Root, approved plan, spec selection, automatic bool) error {
 
 // Caller holds the transfer lock. Release it before waiting for user input.
 func checkAndApply(r *os.Root, p plan, spec selection) (plan, []account, bool, error) {
+	fmt.Fprintln(os.Stderr, tr("Checking selected sessions…", "正在核对选中的会话…"))
 	current, err := accounts(r.Name())
 	if err != nil {
 		return plan{}, nil, false, err
