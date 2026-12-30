@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "1.1.0"
+const version = "1.2.0"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -117,8 +117,14 @@ func pick(all []account, s string) (account, error) {
 	return matches[0], nil
 }
 
-type entry struct{ Name, Before, After string }
+type entry struct {
+	Name, Before, After, CLI, Project, NewCLI, Target string
+	Active                                            int64
+}
 type plan struct {
+	Copy       bool
+	Pool       string
+	Excluded   int
 	Unreadable int
 	From, To   string
 	Items      []entry
@@ -156,7 +162,10 @@ func convert(b []byte, name string) ([]byte, string, string) {
 	return out, v.CliSessionID, ""
 }
 func preview(r *os.Root, a, b account, pool string) (plan, error) {
-	p := plan{From: a.Key, To: b.Key, Skips: map[string]int{}}
+	return selectPlan(r, a, b, pool, selection{})
+}
+func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, error) {
+	p := plan{Copy: spec.Copy, Pool: pool, From: a.Key, To: b.Key, Skips: map[string]int{}}
 	if a.Key == b.Key {
 		return p, errors.New("源和目标相同")
 	}
@@ -165,6 +174,8 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 		return p, e
 	}
 	logs := map[string]int{}
+	locations := map[string]string{}
+	copied := map[string]bool{}
 	for _, d := range projects {
 		if !d.IsDir() {
 			continue
@@ -176,6 +187,7 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 		for _, f := range files {
 			if f.Type().IsRegular() && strings.HasSuffix(f.Name(), ".jsonl") {
 				logs[strings.TrimSuffix(f.Name(), ".jsonl")]++
+				locations[strings.TrimSuffix(f.Name(), ".jsonl")] = d.Name()
 			}
 		}
 	}
@@ -185,7 +197,7 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 		if e != nil {
 			return p, e
 		}
-		var v struct{ CliSessionID string }
+		var v struct{ CliSessionID, ClaudeTgSourceID string }
 		if json.Unmarshal(data, &v) != nil {
 			seen[name] = true
 			p.Unreadable++
@@ -193,6 +205,7 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 		}
 		seen[name] = true
 		seen[v.CliSessionID] = true
+		copied[v.ClaudeTgSourceID] = true
 	}
 	for _, name := range a.Files {
 		data, e := read(r, a.Key+"/"+name)
@@ -209,9 +222,10 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 			p.Skips["本地对话文件缺失或不唯一"]++
 		default:
 			seen[s] = true
-			p.Items = append(p.Items, entry{name, hash(data), hash(out)})
+			p.Items = append(p.Items, entry{Name: name, Before: hash(data), After: hash(out), CLI: s, Project: locations[s], Active: activity(data)})
 		}
 	}
+	spec.filter(&p, copied)
 	return p, nil
 }
 
@@ -246,6 +260,11 @@ func check(r *os.Root, path, want string) error {
 	return nil
 }
 func apply(r *os.Root, p plan) error {
+	if p.Copy {
+		if e := prepareCopies(r, &p); e != nil {
+			return e
+		}
+	}
 	dir := state + "/" + time.Now().UTC().Format("20060102T150405.000000000")
 	if e := r.Mkdir(dir, 0700); e != nil {
 		return e
@@ -259,6 +278,12 @@ func apply(r *os.Root, p plan) error {
 		b, e := read(r, src)
 		if e != nil {
 			return e
+		}
+		if p.Copy {
+			if e = placeCopy(r, p, x, b, backup); e != nil {
+				return e
+			}
+			continue
 		}
 		out, _, _ := convert(b, x.Name)
 		if hash(b) != x.Before || hash(out) != x.After {
@@ -329,6 +354,12 @@ func undo(r *os.Root) error {
 			return errors.New("记录名称无效")
 		}
 		src, dst, backup := p.From+"/"+x.Name, p.To+"/"+x.Name, dir+"/"+x.Name
+		if p.Copy {
+			if e = undoCopy(r, p, x, backup); e != nil {
+				return e
+			}
+			continue
+		}
 		if _, e = r.Stat(backup + ".placed"); errors.Is(e, os.ErrNotExist) {
 			continue
 		} else if e != nil {
@@ -378,6 +409,9 @@ func run() error {
 	pool := fs.String("projects", filepath.Join(home, ".claude", "projects"), "本地对话目录")
 	from := fs.String("from", "", "源编号或 UUID")
 	to := fs.String("to", "", "目标编号或 UUID")
+	copyMode := fs.Bool("copy", false, "独立复制，保留源记录。未指定范围时最多复制最新 10 条")
+	days := fs.Int("days", 0, "仅选择过去 N × 24 小时内活动的会话")
+	limit := fs.Int("limit", 0, "仅选择最新 N 条会话")
 	dry := fs.Bool("dry-run", false, "只预览")
 	yes := fs.Bool("yes", false, "确认已完全退出 Claude Desktop 和 CLI，执行迁移或撤销")
 	details := fs.Bool("all", false, "显示空目录、完整 UUID 和数据路径")
@@ -405,6 +439,24 @@ func run() error {
 	}
 	if (cmd != "name" && fs.NArg() != 0) || (cmd != "name" && cmd != "accounts" && cmd != "move" && cmd != "undo") || (*dry && *yes) || (cmd == "undo" && (*dry || *from != "" || *to != "")) {
 		return errors.New("参数无效，请查看 claude-tg --help")
+	}
+
+	invalid := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "days" && *days <= 0 || f.Name == "limit" && *limit <= 0 || cmd != "move" && (f.Name == "copy" || f.Name == "days" || f.Name == "limit") {
+			invalid = true
+		}
+	})
+	if invalid {
+		return errors.New("复制和筛选仅适用于迁移，--days 和 --limit 需要正整数")
+	}
+	spec, err := options(*copyMode, *days, *limit, time.Now())
+	if err != nil {
+		return err
+	}
+	action := "移动"
+	if spec.Copy {
+		action = "复制"
 	}
 	var e error
 	if *root == "" {
@@ -452,20 +504,20 @@ func run() error {
 			return errors.New("--yes 需要明确 --from 和 --to")
 		}
 		if *from == "" {
-			*from = ask("从哪个账号移出？输入编号 > ")
+			*from = ask("选择来源账号编号 > ")
 		}
 		a, e := pick(all, *from)
 		if e != nil {
 			return e
 		}
 		if *to == "" {
-			*to = ask("移到哪个账号？输入编号 > ")
+			*to = ask("选择接收账号编号 > ")
 		}
 		b, e := pick(all, *to)
 		if e != nil {
 			return e
 		}
-		p, e = preview(r, a, b, *pool)
+		p, e = selectPlan(r, a, b, *pool, spec)
 		if e != nil {
 			return e
 		}
@@ -477,7 +529,14 @@ func run() error {
 			}
 			return 0
 		}
-		fmt.Printf("\n移出账号 [%d] %s\n接收账号 [%d] %s\n可移动 %d 条会话\n", num(p.From), people.describe(p.From), num(p.To), people.describe(p.To), len(p.Items))
+		fmt.Printf("\n来源账号 [%d] %s\n接收账号 [%d] %s\n", num(p.From), people.describe(p.From), num(p.To), people.describe(p.To))
+		spec.describe(p)
+		if spec.Copy {
+			fmt.Println("独立复制，原账号保留全部会话。")
+		} else {
+			fmt.Println("移动成功后会移除源账号中的对应记录。")
+		}
+		fmt.Printf("可%s %d 条会话\n", action, len(p.Items))
 		if *dry {
 			fmt.Println("仅预览，未修改任何会话。")
 		}
@@ -494,7 +553,7 @@ func run() error {
 			return nil
 		}
 	} else {
-		fmt.Println("撤销最近一次本地迁移")
+		fmt.Println("撤销最近一次移动或复制（复制仅撤回侧边栏记录）")
 	}
 	if !*yes && ask("请完全退出 Claude Desktop 和 CLI，核对账号及数据共享权限，输入 YES 确认 > ") != "YES" {
 		fmt.Println("已取消")
@@ -522,7 +581,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		fresh, err := preview(r, a, b, *pool)
+		fresh, err := selectPlan(r, a, b, *pool, spec)
 		if err != nil {
 			return err
 		}
