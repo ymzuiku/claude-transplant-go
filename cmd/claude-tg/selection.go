@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -17,7 +18,7 @@ type selection struct {
 func options(copyMode bool, days, limit int, now time.Time) (selection, error) {
 	s := selection{Copy: copyMode, Limit: limit}
 	if days < 0 || days > 100000 || limit < 0 {
-		return s, fmt.Errorf("天数和条数必须为正整数，天数最多 100000")
+		return s, errors.New(tr("Use positive counts, up to 100000 days", "天数和条数必须为正整数，天数最多 100000"))
 	}
 	if days > 0 {
 		s.Since = now.Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()
@@ -50,20 +51,20 @@ func activity(b []byte) int64 {
 }
 
 func (s selection) filter(p *plan, copied map[string]bool) {
-	if s.Since == 0 && s.Limit == 0 {
+	if !s.Copy && s.Since == 0 && s.Limit == 0 {
 		return
 	}
 	sort.SliceStable(p.Items, func(i, j int) bool { return p.Items[i].Active > p.Items[j].Active })
 	kept := p.Items[:0]
 	selected := 0
 	for _, x := range p.Items {
-		if x.Active <= 0 || x.Active < s.Since || s.Limit > 0 && selected >= s.Limit {
+		if (s.Since != 0 || s.Limit != 0) && (x.Active <= 0 || x.Active < s.Since) || s.Limit > 0 && selected >= s.Limit {
 			p.Excluded++
 			continue
 		}
 		selected++
 		if s.Copy && copied[x.CLI] {
-			p.Skips["目标已有副本"]++
+			p.Skips[tr("already copied", "目标已有副本")]++
 			continue
 		}
 		kept = append(kept, x)
@@ -73,16 +74,16 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 
 func (s selection) describe(p plan) {
 	if s.Since != 0 {
-		fmt.Println("活动时间从", time.UnixMilli(s.Since).Format("2006-01-02 15:04 MST"), "起")
+		fmt.Printf(tr("Active since %s\n", "活动时间从 %s 起\n"), time.UnixMilli(s.Since).Format("2006-01-02 15:04 MST"))
 	}
 	if s.Limit > 0 {
-		fmt.Printf("最多选取最近 %d 条\n", s.Limit)
+		fmt.Printf(tr("Latest %d sessions at most\n", "最多选取最近 %d 条\n"), s.Limit)
 	}
 	if p.Excluded > 0 {
-		fmt.Printf("筛选范围外 %d 条\n", p.Excluded)
+		fmt.Printf(tr("Outside the filter: %d\n", "筛选范围外 %d 条\n"), p.Excluded)
 	}
 	if len(p.Items) > 0 && (s.Since != 0 || s.Limit > 0) {
 		stamp := func(i int) string { return time.UnixMilli(p.Items[i].Active).Format("2006-01-02 15:04") }
-		fmt.Printf("选中会话的活动时间：%s 至 %s\n", stamp(len(p.Items)-1), stamp(0))
+		fmt.Printf(tr("Activity: %s to %s\n", "选中会话的活动时间：%s 至 %s\n"), stamp(len(p.Items)-1), stamp(0))
 	}
 }

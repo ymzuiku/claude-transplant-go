@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.2.0"
+const version = "1.3.0"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -49,7 +50,7 @@ func discover() (string, error) {
 		}
 	}
 	if len(found) != 1 {
-		return "", fmt.Errorf("请用 --root 指定 claude-code-sessions 目录，检测到 %v", found)
+		return "", fmt.Errorf(tr("Use --root to specify the claude-code-sessions folder. Found %v", "请用 --root 指定 claude-code-sessions 目录，检测到 %v"), found)
 	}
 	return found[0], nil
 }
@@ -112,7 +113,7 @@ func pick(all []account, s string) (account, error) {
 		}
 	}
 	if len(matches) != 1 {
-		return account{}, errors.New("请选择唯一的账号编号或账号/组织 UUID")
+		return account{}, errors.New(tr("Choose a unique account number or account/organization UUID", "请选择唯一的账号编号或账号/组织 UUID"))
 	}
 	return matches[0], nil
 }
@@ -138,7 +139,7 @@ func read(r *os.Root, name string) ([]byte, error) {
 		return nil, e
 	}
 	if !f.Mode().IsRegular() {
-		return nil, fmt.Errorf("非普通文件 %s", name)
+		return nil, fmt.Errorf(tr("Not a regular file: %s", "非普通文件 %s"), name)
 	}
 	return r.ReadFile(name)
 }
@@ -149,10 +150,10 @@ func convert(b []byte, name string) ([]byte, string, string) {
 		SSHConfig                                                                                               any
 	}
 	if json.Unmarshal(b, &v) != nil || json.Unmarshal(b, &m) != nil || v.SessionID+".json" != name || !id.MatchString(v.CliSessionID) {
-		return nil, "", "记录格式不支持"
+		return nil, "", tr("unsupported record format", "记录格式不支持")
 	}
 	if v.ScheduledTaskID != "" || v.NotifySessionID != "" || v.ForkedFromSessionID != "" || v.SSHConfig != nil || v.SSHRemoteTranscriptPath != "" {
-		return nil, v.CliSessionID, "任务、分支或远程会话"
+		return nil, v.CliSessionID, tr("task, fork or remote session", "任务、分支或远程会话")
 	}
 	for _, k := range []string{"error", "errorAt", "priorErrorMark"} {
 		delete(m, k)
@@ -167,7 +168,7 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, error) {
 	p := plan{Copy: spec.Copy, Pool: pool, From: a.Key, To: b.Key, Skips: map[string]int{}}
 	if a.Key == b.Key {
-		return p, errors.New("源和目标相同")
+		return p, errors.New(tr("Source and destination must differ", "源和目标相同"))
 	}
 	projects, e := os.ReadDir(pool)
 	if e != nil {
@@ -217,9 +218,9 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 		case reason != "":
 			p.Skips[reason]++
 		case seen[name] || seen[s]:
-			p.Skips["重复或冲突"]++
+			p.Skips[tr("duplicates or conflicts", "重复或冲突")]++
 		case logs[s] != 1:
-			p.Skips["本地对话文件缺失或不唯一"]++
+			p.Skips[tr("missing or ambiguous transcript", "本地对话文件缺失或不唯一")]++
 		default:
 			seen[s] = true
 			p.Items = append(p.Items, entry{Name: name, Before: hash(data), After: hash(out), CLI: s, Project: locations[s], Active: activity(data)})
@@ -255,7 +256,7 @@ func check(r *os.Root, path, want string) error {
 		return e
 	}
 	if hash(b) != want {
-		return fmt.Errorf("文件已变化，已停止 %s", path)
+		return fmt.Errorf(tr("Stopped because the file changed: %s", "文件已变化，已停止 %s"), path)
 	}
 	return nil
 }
@@ -287,7 +288,7 @@ func apply(r *os.Root, p plan) error {
 		}
 		out, _, _ := convert(b, x.Name)
 		if hash(b) != x.Before || hash(out) != x.After {
-			return fmt.Errorf("预览后源记录已变化 %s", src)
+			return fmt.Errorf(tr("Source changed after preview: %s", "预览后源记录已变化 %s"), src)
 		}
 		if e = publish(r, backup, b); e != nil {
 			return e
@@ -335,7 +336,7 @@ func undo(r *os.Root) error {
 		}
 	}
 	if dir == "" {
-		return errors.New("没有可撤销的迁移")
+		return errors.New(tr("Nothing to undo", "没有可撤销的迁移"))
 	}
 	data, e := read(r, dir+"/plan.json")
 	if e != nil {
@@ -347,11 +348,11 @@ func undo(r *os.Root) error {
 		return len(parts) == 2 && id.MatchString(parts[0]) && id.MatchString(parts[1])
 	}
 	if json.Unmarshal(data, &p) != nil || !valid(p.From) || !valid(p.To) || strings.EqualFold(p.From, p.To) {
-		return errors.New("备份清单无效")
+		return errors.New(tr("Invalid backup manifest", "备份清单无效"))
 	}
 	for _, x := range p.Items {
 		if !strings.HasSuffix(x.Name, ".json") || !local.MatchString(strings.TrimSuffix(x.Name, ".json")) {
-			return errors.New("记录名称无效")
+			return errors.New(tr("Invalid record name", "记录名称无效"))
 		}
 		src, dst, backup := p.From+"/"+x.Name, p.To+"/"+x.Name, dir+"/"+x.Name
 		if p.Copy {
@@ -397,29 +398,38 @@ func undo(r *os.Root) error {
 }
 
 func run() error {
-	args := os.Args[1:]
+	args := []string{}
+	chinese = false
+	for _, a := range os.Args[1:] {
+		if a == "--zh" {
+			chinese = true
+		} else {
+			args = append(args, a)
+		}
+	}
+	wizard := len(args) == 0
+	implicit := len(args) > 0 && strings.HasPrefix(args[0], "-")
+
 	cmd := "move"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd = args[0]
 		args = args[1:]
 	}
 	fs := flag.NewFlagSet("claude-tg", flag.ContinueOnError)
-	root := fs.String("root", "", "claude-code-sessions 目录")
+	root := fs.String("root", "", tr("Session root", "claude-code-sessions 目录"))
 	home, _ := os.UserHomeDir()
-	pool := fs.String("projects", filepath.Join(home, ".claude", "projects"), "本地对话目录")
-	from := fs.String("from", "", "源编号或 UUID")
-	to := fs.String("to", "", "目标编号或 UUID")
-	copyMode := fs.Bool("copy", false, "独立复制，保留源记录。未指定范围时最多复制最新 10 条")
-	days := fs.Int("days", 0, "仅选择过去 N × 24 小时内活动的会话")
-	limit := fs.Int("limit", 0, "仅选择最新 N 条会话")
-	dry := fs.Bool("dry-run", false, "只预览")
-	yes := fs.Bool("yes", false, "确认已完全退出 Claude Desktop 和 CLI，执行迁移或撤销")
-	details := fs.Bool("all", false, "显示空目录、完整 UUID 和数据路径")
-	ver := fs.Bool("version", false, "显示版本")
-	fs.Usage = func() {
-		fmt.Println("claude-tg [accounts | move | undo | name 编号 备注] [选项]\n默认交互选择并预览 Claude Desktop 本地 Code 会话迁移。")
-		fs.PrintDefaults()
-	}
+	pool := fs.String("projects", filepath.Join(home, ".claude", "projects"), tr("Projects folder", "本地对话目录"))
+	from := fs.String("from", "", tr("Source ID", "源编号或 UUID"))
+	to := fs.String("to", "", tr("Destination ID", "目标编号或 UUID"))
+	copyMode := fs.Bool("copy", false, tr("Keep originals", "独立复制，保留源记录。未指定范围时最多复制最新 10 条"))
+	days := fs.Int("days", 0, tr("Activity in the last N days", "仅选择过去 N × 24 小时内活动的会话"))
+	limit := fs.Int("limit", 0, tr("Latest N sessions", "仅选择最新 N 条会话"))
+	dry := fs.Bool("dry-run", false, tr("Preview only", "只预览"))
+	yes := fs.Bool("yes", false, tr("Skip confirmation", "确认已完全退出 Claude Desktop 和 CLI，执行迁移或撤销"))
+	details := fs.Bool("all", false, tr("Show details", "显示空目录、完整 UUID 和数据路径"))
+	ver := fs.Bool("version", false, tr("Show version", "显示版本"))
+	fs.Usage = usage
+	fs.SetOutput(io.Discard)
 	if cmd == "help" {
 		fs.Usage()
 		return nil
@@ -428,17 +438,28 @@ func run() error {
 		if errors.Is(e, flag.ErrHelp) {
 			return nil
 		}
+		if chinese {
+			return errors.New("参数无效，请运行 claude-tg --zh --help 查看用法")
+		}
 		return e
+	}
+	if implicit && fs.NArg() == 0 {
+		wizard = true
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name != "root" && f.Name != "projects" && f.Name != "all" {
+				wizard = false
+			}
+		})
 	}
 	if *ver {
 		fmt.Println("claude-tg", version)
 		return nil
 	}
 	if cmd == "name" && fs.NArg() != 2 {
-		return errors.New("用法：claude-tg name 编号 备注")
+		return errors.New(tr("Usage: claude-tg name ID LABEL", "用法：claude-tg name 编号 备注"))
 	}
 	if (cmd != "name" && fs.NArg() != 0) || (cmd != "name" && cmd != "accounts" && cmd != "move" && cmd != "undo") || (*dry && *yes) || (cmd == "undo" && (*dry || *from != "" || *to != "")) {
-		return errors.New("参数无效，请查看 claude-tg --help")
+		return errors.New(tr("Invalid arguments. See claude-tg --help", "参数无效，请查看 claude-tg --help"))
 	}
 
 	invalid := false
@@ -448,15 +469,15 @@ func run() error {
 		}
 	})
 	if invalid {
-		return errors.New("复制和筛选仅适用于迁移，--days 和 --limit 需要正整数")
+		return errors.New(tr("Use --copy and filters only for transfers. --days and --limit require positive integers", "复制和筛选仅适用于迁移，--days 和 --limit 需要正整数"))
 	}
 	spec, err := options(*copyMode, *days, *limit, time.Now())
 	if err != nil {
 		return err
 	}
-	action := "移动"
+	action := tr("Move", "移动")
 	if spec.Copy {
-		action = "复制"
+		action = tr("Copy", "复制")
 	}
 	var e error
 	if *root == "" {
@@ -489,7 +510,7 @@ func run() error {
 			if e = setLabel(config, a.Key, fs.Arg(1)); e != nil {
 				return e
 			}
-			fmt.Println("已更新本机备注。")
+			fmt.Println(tr("Local label updated.", "已更新本机备注。"))
 		}
 		people := identitiesFor(home, *root, config, all)
 		info, err := os.Stdout.Stat()
@@ -500,70 +521,81 @@ func run() error {
 		if cmd == "accounts" {
 			return nil
 		}
-		if *yes && (*from == "" || *to == "") {
-			return errors.New("--yes 需要明确 --from 和 --to")
-		}
-		if *from == "" {
-			*from = ask("选择来源账号编号 > ")
-		}
-		a, e := pick(all, *from)
-		if e != nil {
-			return e
-		}
-		if *to == "" {
-			*to = ask("选择接收账号编号 > ")
-		}
-		b, e := pick(all, *to)
-		if e != nil {
-			return e
-		}
-		p, e = selectPlan(r, a, b, *pool, spec)
-		if e != nil {
-			return e
-		}
-		num := func(k string) int {
-			for i, v := range all {
-				if v.Key == k {
-					return i + 1
-				}
+		if wizard {
+			p, spec, e = guide(r, all, people, *pool, *details)
+			if errors.Is(e, cancelled) {
+				fmt.Println(tr("Cancelled.", "已取消"))
+				return nil
 			}
-			return 0
-		}
-		fmt.Printf("\n来源账号 [%d] %s\n接收账号 [%d] %s\n", num(p.From), people.describe(p.From), num(p.To), people.describe(p.To))
-		spec.describe(p)
-		if spec.Copy {
-			fmt.Println("独立复制，原账号保留全部会话。")
+			if e != nil {
+				return e
+			}
 		} else {
-			fmt.Println("移动成功后会移除源账号中的对应记录。")
-		}
-		fmt.Printf("可%s %d 条会话\n", action, len(p.Items))
-		if *dry {
-			fmt.Println("仅预览，未修改任何会话。")
-		}
-		if p.Unreadable > 0 {
-			fmt.Printf("目标有 %d 条不可解析，保留原文件，仅按文件名检查这些记录的冲突。\n", p.Unreadable)
-		}
-		for k, n := range p.Skips {
-			fmt.Printf("跳过 %d 条 · %s\n", n, k)
-		}
-		if len(b.Files) == 0 {
-			fmt.Println("注意：空目录可能是切换账号时产生的无效组合，请核对目标。")
-		}
-		if *dry || len(p.Items) == 0 {
-			return nil
+			if *yes && (*from == "" || *to == "") {
+				return errors.New(tr("Specify both --from and --to with --yes", "--yes 需要明确 --from 和 --to"))
+			}
+			if *from == "" {
+				*from = ask(tr("Source account > ", "选择来源账号编号 > "))
+			}
+			a, e := pick(all, *from)
+			if e != nil {
+				return e
+			}
+			if *to == "" {
+				*to = ask(tr("Destination account > ", "选择接收账号编号 > "))
+			}
+			b, e := pick(all, *to)
+			if e != nil {
+				return e
+			}
+			p, e = selectPlan(r, a, b, *pool, spec)
+			if e != nil {
+				return e
+			}
+			num := func(k string) int {
+				for i, v := range all {
+					if v.Key == k {
+						return i + 1
+					}
+				}
+				return 0
+			}
+			fmt.Printf(tr("\nFrom [%d] %s\nTo   [%d] %s\n", "\n来源账号 [%d] %s\n接收账号 [%d] %s\n"), num(p.From), people.describe(p.From), num(p.To), people.describe(p.To))
+			spec.describe(p)
+			if spec.Copy {
+				fmt.Println(tr("Independent copy. Originals stay in place.", "独立复制，原账号保留全部会话。"))
+			} else {
+				fmt.Println(tr("Moved records will be removed from the source.", "移动成功后会移除源账号中的对应记录。"))
+			}
+			fmt.Printf(tr("%s %d sessions\n", "可%s %d 条会话\n"), action, len(p.Items))
+			if *dry {
+				fmt.Println(tr("Preview only. No sessions were changed.", "仅预览，未修改任何会话。"))
+			}
+			if p.Unreadable > 0 {
+				fmt.Printf(tr("Unreadable destination records (filename checks only): %d\n", "目标有 %d 条不可解析，保留原文件，仅按文件名检查这些记录的冲突。\n"), p.Unreadable)
+			}
+			for k, n := range p.Skips {
+				fmt.Printf(tr("Skipped %d · %s\n", "跳过 %d 条 · %s\n"), n, k)
+			}
+			if len(b.Files) == 0 {
+				fmt.Println(tr("Warning: verify the empty destination folder belongs to this account.", "注意：空目录可能是切换账号时产生的无效组合，请核对目标。"))
+			}
+			if *dry || len(p.Items) == 0 {
+				return nil
+			}
 		}
 	} else {
-		fmt.Println("撤销最近一次移动或复制（复制仅撤回侧边栏记录）")
+		fmt.Println(tr("Undo last batch. For copies only sidebar entries are removed.", "撤销最近一次移动或复制（复制仅撤回侧边栏记录）"))
 	}
-	if !*yes && ask("请完全退出 Claude Desktop 和 CLI，核对账号及数据共享权限，输入 YES 确认 > ") != "YES" {
-		fmt.Println("已取消")
+	if (cmd == "undo" || !wizard) && !*yes && ask(tr("Quit Desktop and CLI, verify sharing permissions and type YES to confirm > ", "请完全退出 Claude Desktop 和 CLI，核对账号及数据共享权限，输入 YES 确认 > ")) != "YES" {
+		fmt.Println(tr("Cancelled.", "已取消"))
 		return nil
 	}
 	if e = r.MkdirAll(state, 0700); e != nil {
 		return e
 	}
 	if e = r.Mkdir(state+"/lock", 0700); e != nil {
-		return fmt.Errorf("无法获取迁移锁 %w", e)
+		return fmt.Errorf(tr("Cannot acquire transfer lock: %w", "无法获取迁移锁 %w"), e)
 	}
 	defer r.Remove(state + "/lock")
 	if cmd == "undo" {
@@ -588,14 +620,14 @@ func run() error {
 		before, _ := json.Marshal(p)
 		after, _ := json.Marshal(fresh)
 		if !bytes.Equal(before, after) {
-			return errors.New("预览后记录发生变化，请重新运行")
+			return errors.New(tr("Records changed after preview. Run again.", "预览后记录发生变化，请重新运行"))
 		}
 		e = apply(r, p)
 	}
 	if e != nil {
 		return e
 	}
-	fmt.Println("完成，请重新打开 Claude Desktop。备份位于", filepath.Join(*root, state))
+	fmt.Println(tr("Done. Reopen Claude Desktop. Backups:", "完成，请重新打开 Claude Desktop。备份位于"), filepath.Join(*root, state))
 	return nil
 }
 func main() {

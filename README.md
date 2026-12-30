@@ -1,5 +1,23 @@
 # claude-transplant-go
 
+Copy or move local Claude Desktop Code sessions between accounts on one computer. Go 1.25+ and a filesystem supporting hard links are required.
+
+```sh
+go install github.com/ymzuiku/claude-transplant-go/cmd/claude-tg@latest
+claude-tg             # English guide
+claude-tg --zh        # 中文向导
+claude-tg --help      # Commands and flags
+claude-tg --zh --help # 中文帮助
+```
+
+Choose the source and destination, then copy or move. The interactive default **copies the last 2 days** (48 hours of activity). You can also select all eligible sessions or the latest N. Check the preview, quit Claude Desktop and CLI, and type YES to apply. At confirmation, Enter cancels, r changes the range, and b starts over. Use q to exit. Confirm your destination is authorized to access these conversations. Back up important files first.
+
+Direct commands keep their original defaults. With no filter, `--copy` selects the latest 10 and a move selects all eligible records. `claude-tg undo` reverses the most recent batch. For copies it removes unchanged sidebar entries and retains transcript files.
+
+## 中文向导
+
+运行 `claude-tg --zh`，依次选择来源和接收账号。按回车默认选择复制、按天数、最近 2 天（过去 48 小时）。也可以选择全部符合条件的会话或最新若干条。预览时输入 `r` 重选范围、`b` 重新开始、回车取消，只有输入 `YES` 才会执行。没有匹配时可重选范围或输入 `q` 退出。其他命令也支持 `--zh`，例如 `claude-tg --zh accounts`。
+
 用 `claude-tg` 在同一台电脑的 Claude Desktop 账号之间复制或移动本地 Code 侧边栏记录。纯 Go，运行时不访问网络。参考 [Vitaliy Hayda 的 claude-transplant](https://github.com/vitaliyhayda/claude-transplant)，保留 MIT 许可。
 
 ## 安装
@@ -37,7 +55,7 @@ claude-tg --from 1 --to 4 --copy --days 2 --limit 10
 
 1. 先在目标账号的 Desktop Code 中新建一条会话，确认目录存在。完全退出 Claude Desktop 及相关 CLI、后台任务，外部备份重要数据。
 2. 运行 `claude-tg accounts` 查看邮箱、组织和会话数。「当前命令行」来自 ~/.claude.json，「桌面版上次使用」来自 Desktop 的 config.json，两者可能不同。默认隐藏空目录并保留原编号，运行 `claude-tg accounts --all` 可查看完整 UUID 和路径。
-3. 运行 `claude-tg`，依次输入源、目标编号。检查预览，确认允许向目标账号及组织共享相关内容后输入 YES。重新打开 Desktop 查看结果。
+3. 运行 `claude-tg --zh`，依次输入源、目标编号。检查预览，确认允许向目标账号及组织共享相关内容后输入 YES。重新打开 Desktop 查看结果。
 
 邮箱和组织名取自本地资料及配置备份，可能过期或缺失。用 `claude-tg name 4 "工作账号"` 添加本机备注，`claude-tg name 4 -` 删除备注。备注按账号与组织组合保存在用户配置目录下的 claude-tg/labels，独立于 Claude 数据。分享终端截图前请遮住邮箱。
 

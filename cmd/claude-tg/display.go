@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -97,7 +98,7 @@ func labelPath(config, key string) string {
 
 func setLabel(config, key, name string) error {
 	if config == "" {
-		return fmt.Errorf("找不到用户配置目录")
+		return errors.New(tr("User configuration folder not found", "找不到用户配置目录"))
 	}
 	file := labelPath(config, key)
 	if name == "-" {
@@ -105,7 +106,7 @@ func setLabel(config, key, name string) error {
 	}
 	name = clean(name)
 	if name == "" {
-		return fmt.Errorf("请输入备注名称")
+		return errors.New(tr("Enter a label", "请输入备注名称"))
 	}
 	if e := os.MkdirAll(filepath.Dir(file), 0700); e != nil {
 		return e
@@ -124,48 +125,48 @@ func (x identities) describe(key string) string {
 		}
 	}
 	if title == "" {
-		title = "邮箱未知"
+		title = tr("Unknown email", "邮箱未知")
 	}
 	group := x.orgs[org]
-	if group == "" && title == "邮箱未知" {
-		return "本机未找到邮箱和组织名"
+	if group == "" && title == tr("Unknown email", "邮箱未知") {
+		return tr("Email and organization unavailable", "本机未找到邮箱和组织名")
 	}
 	if group == "" {
-		group = "名称未知"
+		group = tr("Unknown", "名称未知")
 	}
-	return title + "  ·  组织：" + group
+	return title + tr("  ·  Organization: ", "  ·  组织：") + group
 }
 
 func (x identities) show(all []account, details, color bool) {
-	fmt.Println("Claude Code 本地会话")
+	fmt.Println(tr("Local Claude Code sessions", "Claude Code 本地会话"))
 	hidden := 0
 	for i, a := range all {
 		if len(a.Files) == 0 && !details {
 			hidden++
 			continue
 		}
-		row := fmt.Sprintf("[%d]  %d 条会话", i+1, len(a.Files))
+		row := fmt.Sprintf(tr("[%d]  %d sessions", "[%d]  %d 条会话"), i+1, len(a.Files))
 		if a.Key == x.desktop {
-			row += "  【桌面版上次使用】"
+			row += tr("  [Last used in Desktop]", "  【桌面版上次使用】")
 		}
 		if a.Key == x.cli {
-			row += "  【当前命令行】"
+			row += tr("  [Current CLI]", "  【当前命令行】")
 		}
 		if color && (a.Key == x.desktop || a.Key == x.cli) {
 			row = "\x1b[1;36m" + row + "\x1b[0m"
 		}
 		fmt.Printf("\n%s\n     %s\n", row, x.describe(a.Key))
 		if x.emails[strings.Split(a.Key, "/")[0]] == "" && x.labels[a.Key] == "" && !details {
-			fmt.Printf("     添加备注：claude-tg name %d \"自定义名称\"\n", i+1)
+			fmt.Printf(tr("     Add a label: claude-tg name %d \"My account\"\n", "     添加备注：claude-tg name %d \"自定义名称\"\n"), i+1)
 		}
 		if details {
 			fmt.Println("    ", a.Key)
 		}
 	}
 	if len(all) == 0 {
-		fmt.Println("未发现本地账号目录。")
+		fmt.Println(tr("No local account folders found.", "未发现本地账号目录。"))
 	}
 	if hidden > 0 {
-		fmt.Printf("\n已隐藏 %d 个空目录，保留原编号。运行 claude-tg accounts --all 查看全部。\n", hidden)
+		fmt.Printf(tr("\n%d empty folders hidden. Original numbers preserved. Show all with claude-tg accounts --all.\n", "\n已隐藏 %d 个空目录，保留原编号。运行 claude-tg accounts --all 查看全部。\n"), hidden)
 	}
 }

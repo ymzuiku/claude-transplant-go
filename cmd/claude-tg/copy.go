@@ -51,7 +51,7 @@ func cloneLog(b []byte, x entry) ([]byte, error) {
 		}
 		var m map[string]json.RawMessage
 		if json.Unmarshal(line, &m) != nil || m == nil {
-			return nil, fmt.Errorf("对话格式异常 %s", x.CLI)
+			return nil, fmt.Errorf(tr("Invalid transcript %s", "对话格式异常 %s"), x.CLI)
 		}
 		if string(m["type"]) == "\"bridge-session\"" {
 			continue
@@ -78,7 +78,7 @@ func absent(r *os.Root, path string) error {
 	if e != nil {
 		return e
 	}
-	return fmt.Errorf("目标已存在 %s", path)
+	return fmt.Errorf(tr("Destination exists: %s", "目标已存在 %s"), path)
 }
 
 // Keep each copy's local project files separate. Publish Desktop metadata last.
@@ -113,7 +113,7 @@ func copyProject(pool string, x entry) error {
 		return e
 	}
 	if len(transformed) == 0 {
-		return errors.New("对话文件为空")
+		return errors.New(tr("Empty transcript", "对话文件为空"))
 	}
 	if e = r.WriteFile(tmp+"/log", transformed, 0600); e != nil {
 		return e
@@ -133,7 +133,7 @@ func copyProject(pool string, x entry) error {
 				return r.Mkdir(dst, 0700)
 			}
 			if !d.Type().IsRegular() {
-				return fmt.Errorf("不支持链接 %s", path)
+				return fmt.Errorf(tr("Unsupported link %s", "不支持链接 %s"), path)
 			}
 			b, err := read(r, path)
 			if err != nil {
@@ -175,7 +175,7 @@ func prepareCopies(r *os.Root, p *plan) error {
 			return e
 		}
 		if hash(b) != x.Before {
-			return errors.New("源记录已变化")
+			return errors.New(tr("Source record changed", "源记录已变化"))
 		}
 		out, e := cloneRecord(b, *x)
 		if e != nil {
@@ -190,7 +190,7 @@ func prepareCopies(r *os.Root, p *plan) error {
 // and any later work available for recovery, including after another move.
 func undoCopy(r *os.Root, p plan, x entry, backup string) error {
 	if !id.MatchString(x.NewCLI) || !strings.HasSuffix(x.Target, ".json") || !local.MatchString(strings.TrimSuffix(x.Target, ".json")) || strings.EqualFold(x.Target, x.Name) {
-		return errors.New("副本清单无效")
+		return errors.New(tr("Invalid copy manifest", "副本清单无效"))
 	}
 	if _, e := r.Stat(backup + ".placed"); errors.Is(e, os.ErrNotExist) {
 		return nil
@@ -211,14 +211,14 @@ func undoCopy(r *os.Root, p plan, x entry, backup string) error {
 
 func placeCopy(r *os.Root, p plan, x entry, b []byte, backup string) error {
 	if hash(b) != x.Before {
-		return errors.New("源记录已变化")
+		return errors.New(tr("Source record changed", "源记录已变化"))
 	}
 	out, e := cloneRecord(b, x)
 	if e != nil {
 		return e
 	}
 	if hash(out) != x.After {
-		return errors.New("副本校验失败")
+		return errors.New(tr("Copy verification failed", "副本校验失败"))
 	}
 	dst := p.To + "/" + x.Target
 	if e = absent(r, dst); e != nil {
