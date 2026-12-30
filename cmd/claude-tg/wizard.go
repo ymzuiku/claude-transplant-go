@@ -152,6 +152,7 @@ func guide(r *os.Root, all []account, people identities, pool string, details bo
 	if visible < 2 || nonempty == 0 {
 		return p, spec, errors.New(tr("Create sessions in two Desktop accounts or use --all to show empty folders.", "请先在两个桌面版账号中创建会话，或使用 --all 显示空目录。"))
 	}
+	fmt.Println(tr("Quit Claude Desktop and CLI before previewing to avoid changes during confirmation.", "请在预览前退出 Claude 桌面版和命令行，以免确认时会话发生变化。"))
 	fmt.Println(tr("\nPress Enter for a default, or q to quit.", "\n按回车使用默认值，输入 q 退出。"))
 restart:
 	for {
@@ -211,41 +212,8 @@ restart:
 			if len(b.Files) == 0 {
 				fmt.Println(tr("Warning: empty folders can be invalid account combinations. Verify the destination.", "注意：空目录可能是无效的账号组合，请核对接收账号。"))
 			}
-			if spec.Since == 0 && spec.Limit == 0 {
-				fmt.Println(tr("Range: ALL eligible sessions", "范围：全部符合条件的会话"))
-			}
-			spec.describe(p)
-			if spec.Copy {
-				fmt.Printf(tr("Copy %d sessions. Originals stay in place.\n", "将复制 %d 条，原会话全部保留。\n"), len(p.Items))
-			} else {
-				fmt.Printf(tr("Move %d sessions. These will be removed from the source.\n", "将移动 %d 条，移除来源账号中的对应记录。\n"), len(p.Items))
-			}
-			if p.Unreadable > 0 {
-				fmt.Printf(tr("Unreadable destination records (filename checks only): %d\n", "接收账号中有 %d 条记录无法解析，仅按文件名检查冲突。\n"), p.Unreadable)
-			}
-			for reason, n := range p.Skips {
-				fmt.Printf(tr("Skipped %d · %s\n", "跳过 %d 条 · %s\n"), n, reason)
-			}
-			for i, x := range p.Items {
-				if i == 5 {
-					fmt.Printf(tr("  … and %d more\n", "  … 另有 %d 条\n"), len(p.Items)-5)
-					break
-				}
-				data, err := read(r, p.From+"/"+x.Name)
-				if err != nil {
-					return p, spec, err
-				}
-				var v struct{ Title string }
-				json.Unmarshal(data, &v)
-				title := []rune(clean(v.Title))
-				if len(title) > 55 {
-					title = append(title[:55], '…')
-				}
-				date := "—"
-				if x.Active > 0 {
-					date = time.UnixMilli(x.Active).Format("2006-01-02 15:04")
-				}
-				fmt.Printf("  %s  %s\n", date, string(title))
+			if err := showPreview(r, p, spec); err != nil {
+				return p, spec, err
 			}
 			if len(p.Items) == 0 {
 				fmt.Println(tr("No matching sessions. Nothing was changed.", "没有符合条件的会话，未做任何更改。"))
@@ -294,4 +262,45 @@ restart:
 			}
 		}
 	}
+}
+
+func showPreview(r *os.Root, p plan, spec selection) error {
+	if spec.Since == 0 && spec.Limit == 0 {
+		fmt.Println(tr("Range: ALL eligible sessions", "范围：全部符合条件的会话"))
+	}
+	spec.describe(p)
+	if spec.Copy {
+		fmt.Printf(tr("Copy %d sessions. Originals stay in place.\n", "将复制 %d 条，原会话全部保留。\n"), len(p.Items))
+	} else {
+		fmt.Printf(tr("Move %d sessions. These will be removed from the source.\n", "将移动 %d 条，移除来源账号中的对应记录。\n"), len(p.Items))
+	}
+	if p.Unreadable > 0 {
+		fmt.Printf(tr("Unreadable destination records (filename checks only): %d\n", "接收账号中有 %d 条记录无法解析，仅按文件名检查冲突。\n"), p.Unreadable)
+	}
+	for reason, n := range p.Skips {
+		fmt.Printf(tr("Skipped %d · %s\n", "跳过 %d 条 · %s\n"), n, reason)
+	}
+	for i, x := range p.Items {
+		if i == 5 {
+			fmt.Printf(tr("  … and %d more\n", "  … 另有 %d 条\n"), len(p.Items)-5)
+			break
+		}
+		data, err := read(r, p.From+"/"+x.Name)
+		if err != nil {
+			return err
+		}
+		var v struct{ Title string }
+		json.Unmarshal(data, &v)
+		title := []rune(clean(v.Title))
+		if len(title) > 55 {
+			title = append(title[:55], '…')
+		}
+		date := "—"
+		if x.Active > 0 {
+			date = time.UnixMilli(x.Active).Format("2006-01-02 15:04")
+		}
+		fmt.Printf("  %s  %s\n", date, string(title))
+	}
+
+	return nil
 }

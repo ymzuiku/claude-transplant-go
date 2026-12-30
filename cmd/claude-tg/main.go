@@ -2,7 +2,7 @@ package main
 
 import (
 	"bufio"
-	"bytes"
+
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.3.1"
+const version = "1.3.2"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -601,35 +601,18 @@ func run() error {
 	if e = r.MkdirAll(state, 0700); e != nil {
 		return e
 	}
-	if e = r.Mkdir(state+"/lock", 0700); e != nil {
-		return fmt.Errorf(tr("Cannot acquire transfer lock: %w", "无法获取迁移锁 %w"), e)
-	}
-	defer r.Remove(state + "/lock")
 	if cmd == "undo" {
+		if e = r.Mkdir(state+"/lock", 0700); e != nil {
+			return fmt.Errorf(tr("Cannot acquire transfer lock: %w", "无法获取迁移锁 %w"), e)
+		}
+		defer r.Remove(state + "/lock")
 		e = undo(r)
 	} else {
-		current, err := accounts(*root)
-		if err != nil {
-			return err
+		e = transfer(r, p, spec, *yes)
+		if errors.Is(e, cancelled) {
+			fmt.Println(tr("Cancelled.", "已取消"))
+			return nil
 		}
-		a, err := pick(current, p.From)
-		if err != nil {
-			return err
-		}
-		b, err := pick(current, p.To)
-		if err != nil {
-			return err
-		}
-		fresh, err := selectPlan(r, a, b, *pool, spec)
-		if err != nil {
-			return err
-		}
-		before, _ := json.Marshal(p)
-		after, _ := json.Marshal(fresh)
-		if !bytes.Equal(before, after) {
-			return errors.New(tr("Records changed after preview. Run again.", "预览后记录发生变化，请重新运行"))
-		}
-		e = apply(r, p)
 	}
 	if e != nil {
 		return e
