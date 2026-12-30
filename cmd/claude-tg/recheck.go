@@ -97,7 +97,7 @@ func checkAndApply(r *os.Root, p plan, spec selection) (plan, []account, bool, e
 	if err != nil {
 		return plan{}, nil, false, err
 	}
-	if comparePlans(p, fresh) != (changes{}) || fresh.Unreadable != p.Unreadable || fresh.Copy != p.Copy {
+	if comparePlans(p, fresh) != (changes{}) || fresh.Unreadable != p.Unreadable || fresh.Replace != p.Replace || fresh.Copy != p.Copy {
 		return fresh, current, false, nil
 	}
 	return fresh, current, true, apply(r, fresh)

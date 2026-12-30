@@ -17,6 +17,7 @@ func (s selection) turnLimit() int {
 }
 
 type selection struct {
+	Replace   bool
 	Turns     int
 	KeepThink bool
 	Copy      bool
@@ -67,7 +68,7 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 	kept := p.Items[:0]
 	selected := 0
 	for i, x := range p.Items {
-		if x.Active > 0 && ((!s.Copy && s.KeepThink) || !copied[x.CLI]) {
+		if x.Active > 0 && (s.Replace || (!s.Copy && s.KeepThink) || !copied[x.CLI]) {
 			if p.latest == 0 {
 				p.latest = x.Active
 			}
@@ -80,7 +81,7 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 			continue
 		}
 		selected++
-		if (s.Copy || !s.KeepThink) && copied[x.CLI] {
+		if !s.Replace && (s.Copy || !s.KeepThink) && copied[x.CLI] {
 			p.Skips[tr("already copied", "目标已有副本")]++
 			continue
 		}

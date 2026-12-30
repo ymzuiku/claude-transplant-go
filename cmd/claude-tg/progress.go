@@ -25,6 +25,9 @@ func startProgress(out io.Writer, interactive, copying bool, total int) *progres
 	if copying {
 		action = tr("Copying", "复制中")
 	}
+	return startProgressLabel(out, interactive, action, total)
+}
+func startProgressLabel(out io.Writer, interactive bool, action string, total int) *progress {
 	p := &progress{out: out, interactive: interactive, start: time.Now(), action: action, total: total, stop: make(chan struct{}), stopped: make(chan struct{})}
 	p.render(action)
 	if interactive {
@@ -86,7 +89,14 @@ func (p *progress) finish(ok bool) {
 	}
 }
 
+func isTerminal() bool {
+	info, e := os.Stderr.Stat()
+	return e == nil && info.Mode()&os.ModeCharDevice != 0
+}
 func consoleProgress(p plan) *progress {
+	if p.Replace {
+		return startProgressLabel(os.Stderr, isTerminal(), tr("Copying", "复制中"), len(p.Items))
+	}
 	info, e := os.Stderr.Stat()
 	return startProgress(os.Stderr, e == nil && info.Mode()&os.ModeCharDevice != 0, p.Copy, len(p.Items))
 }

@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.4.0"
+const version = "1.5.0"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -119,12 +119,14 @@ func pick(all []account, s string) (account, error) {
 }
 
 type entry struct {
+	Old                                               previous
 	Turns                                             int
 	Clean                                             bool
 	Name, Before, After, CLI, Project, NewCLI, Target string
 	Active                                            int64
 }
 type plan struct {
+	Replace    bool
 	Clean      bool
 	Copy       bool
 	Pool       string
@@ -171,7 +173,11 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 	return selectPlan(r, a, b, pool, selection{})
 }
 func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, error) {
-	p := plan{Clean: !spec.KeepThink, Copy: spec.Copy, Pool: pool, From: a.Key, To: b.Key, Skips: map[string]int{}}
+	if spec.Replace {
+		spec.Copy = true
+		spec.KeepThink = false
+	}
+	p := plan{Replace: spec.Replace, Clean: !spec.KeepThink, Copy: spec.Copy, Pool: pool, From: a.Key, To: b.Key, Skips: map[string]int{}}
 	if a.Key == b.Key {
 		return p, errors.New(tr("Source and destination must differ", "源和目标相同"))
 	}
@@ -197,6 +203,7 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 			}
 		}
 	}
+	idx := newIndex(a.Key)
 	seen := map[string]bool{}
 	for _, name := range b.Files {
 		data, e := read(r, b.Key+"/"+name)
@@ -211,10 +218,17 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 		}
 		seen[name] = true
 		seen[v.CliSessionID] = true
+		if spec.Replace {
+			idx.counts[v.CliSessionID]++
+			idx.markers[name] = v.ClaudeTgSourceID
+			if _, _, reason := convert(data, name); reason == "" {
+				idx.live[name] = previous{Name: name, CLI: v.CliSessionID, Hash: hash(data)}
+			}
+		}
 		copied[v.ClaudeTgSourceID] = true
 	}
 	if spec.Copy || p.Clean {
-		if e := receiptCopies(r, b.Key, seen, copied); e != nil {
+		if e := receiptCopies(r, b.Key, seen, copied, idx); e != nil {
 			return p, e
 		}
 	}
@@ -235,6 +249,9 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 			seen[s] = true
 			p.Items = append(p.Items, entry{Turns: spec.turnLimit(), Clean: p.Clean, Name: name, Before: hash(data), After: hash(out), CLI: s, Project: locations[s], Active: activity(data)})
 		}
+	}
+	if spec.Replace {
+		idx.matchCopies(&p, copied, logs, locations)
 	}
 	spec.filter(&p, copied)
 	return p, nil
@@ -271,8 +288,9 @@ func check(r *os.Root, path, want string) error {
 	return nil
 }
 func apply(r *os.Root, p plan) (err error) {
-	progress := consoleProgress(p)
-	defer func() { progress.finish(err == nil && progress.count == progress.total) }()
+	if p.Replace && (!p.Copy || !p.Clean) {
+		return errors.New(tr("Replacement requires clean copies", "替换仅支持 clean 复制"))
+	}
 	if p.Copy || p.Clean {
 		if e := prepareCopies(r, &p); e != nil {
 			return e
@@ -282,6 +300,14 @@ func apply(r *os.Root, p plan) (err error) {
 	if e := r.Mkdir(dir, 0700); e != nil {
 		return e
 	}
+	if p.Replace && p.replacements() > 0 {
+		fmt.Println(tr("Backup folder:", "备份目录："), filepath.Join(r.Name(), dir, "previous"))
+		if e := backupBatch(r, p, dir); e != nil {
+			return e
+		}
+	}
+	progress := consoleProgress(p)
+	defer func() { progress.finish(err == nil && progress.count == progress.total) }()
 	data, _ := json.Marshal(p)
 	if e := publish(r, dir+"/plan.json", data); e != nil {
 		return e
@@ -298,8 +324,25 @@ func apply(r *os.Root, p plan) (err error) {
 					return e
 				}
 			}
+			if p.Replace && x.Old.Name != "" {
+				if e = check(r, p.To+"/"+x.Old.Name, x.Old.Hash); e != nil {
+					return e
+				}
+			}
 			if e = placeCopy(r, p, x, b, backup); e != nil {
 				return e
+			}
+			if p.Replace && x.Old.Name != "" {
+				if e = check(r, p.To+"/"+x.Target, x.After); e != nil {
+					return e
+				}
+				old := p.To + "/" + x.Old.Name
+				if e = check(r, old, x.Old.Hash); e != nil {
+					return e
+				}
+				if e = r.Rename(old, backup+".retired"); e != nil {
+					return e
+				}
 			}
 			if !p.Copy {
 				if e = check(r, p.To+"/"+x.Target, x.After); e != nil {
@@ -460,6 +503,7 @@ func run() error {
 	turns := fs.Int("turns", defaultTurns, tr("Recent turns per clean session", "每条会话保留的最近轮数"))
 	keep := fs.Bool("keep-think", false, tr("Preserve original thinking blocks", "保留原推理块"))
 	cleanMode := fs.Bool("clean", false, tr("Text only (default)", "仅对话文字（默认）"))
+	replace := fs.Bool("replace", false, tr("Replace verified copies", "替换已有副本"))
 	copyMode := fs.Bool("copy", false, tr("Keep originals", "独立复制，保留源记录。未指定范围时最多复制最新 10 条"))
 	days := fs.Int("days", 0, tr("Activity in the last N days", "仅选择过去 N × 24 小时内活动的会话"))
 	limit := fs.Int("limit", 0, tr("Latest N sessions", "仅选择最新 N 条会话"))
@@ -501,6 +545,9 @@ func run() error {
 		return errors.New(tr("Invalid arguments. See claude-tg --help", "参数无效，请查看 claude-tg --help"))
 	}
 
+	if *replace && (*keep || cmd != "move") {
+		return errors.New(tr("--replace requires clean transfers and cannot use --keep-think", "--replace 仅支持 clean 迁移，不能与 --keep-think 同用"))
+	}
 	if *turns < 1 {
 		return errors.New(tr("--turns requires a positive integer", "--turns 需要正整数"))
 	}
@@ -519,7 +566,11 @@ func run() error {
 	if invalid {
 		return errors.New(tr("Use --turns only with clean transfers. Use positive --days and --limit for transfers only.", "--turns 仅用于 clean 迁移，--days 和 --limit 仅用于迁移并需要正整数"))
 	}
-	spec, err := options(*copyMode, *days, *limit, time.Now())
+	spec, err := options(*copyMode || *replace, *days, *limit, time.Now())
+	if *replace {
+		spec.Copy = true
+		spec.Replace = true
+	}
 	spec.KeepThink = *keep
 	spec.Turns = *turns
 	if err != nil {
@@ -612,7 +663,9 @@ func run() error {
 			}
 			fmt.Printf(tr("\nFrom [%d] %s\nTo   [%d] %s\n", "\n来源账号 [%d] %s\n接收账号 [%d] %s\n"), num(p.From), people.describe(p.From), num(p.To), people.describe(p.To))
 			spec.describe(p)
-			if spec.Copy {
+			if spec.Replace {
+				describeReplacement(p)
+			} else if spec.Copy {
 				fmt.Println(tr("Independent copy. Originals stay in place.", "独立复制，原账号保留全部会话。"))
 			} else {
 				fmt.Println(tr("Moved records will be removed from the source.", "移动成功后会移除源账号中的对应记录。"))

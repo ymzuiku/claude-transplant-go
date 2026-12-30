@@ -206,10 +206,17 @@ func undoCopy(r *os.Root, p plan, x entry, backup string) error {
 		return e
 	}
 	dst := p.To + "/" + x.Target
-	if e := check(r, dst, x.After); errors.Is(e, os.ErrNotExist) {
+	err := check(r, dst, x.After)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if p.Replace && x.Old.Name != "" {
+		if e := restorePrevious(r, p, x, filepath.Dir(backup)); e != nil {
+			return e
+		}
+	}
+	if err != nil {
 		return nil
-	} else if e != nil {
-		return e
 	}
 	if e := check(r, backup, x.After); e != nil {
 		return e
@@ -251,7 +258,7 @@ func placeCopy(r *os.Root, p plan, x entry, b []byte, backup string) error {
 
 // Desktop may discard custom metadata. Only count a placement while its
 // session ID or filename is still present in this destination.
-func receiptCopies(r *os.Root, destination string, seen, copied map[string]bool) error {
+func receiptCopies(r *os.Root, destination string, seen, copied map[string]bool, idx *replaceIndex) error {
 	f, e := r.Open(state)
 	if errors.Is(e, os.ErrNotExist) {
 		return nil
@@ -294,6 +301,7 @@ func receiptCopies(r *os.Root, destination string, seen, copied map[string]bool)
 			}
 			if _, e := r.Stat(dir + x.Name + ".placed"); e == nil {
 				copied[x.CLI] = true
+				idx.record(prior, x)
 			} else if !errors.Is(e, os.ErrNotExist) {
 				return e
 			}

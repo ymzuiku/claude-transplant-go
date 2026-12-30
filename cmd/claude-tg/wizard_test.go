@@ -41,7 +41,8 @@ func TestGuide(t *testing.T) {
 		{"default", "1\n2\n\n\n\nYES\n", 2, true, false, false},
 		{"all", "1\n2\n1\n2\nYES\n", 12, true, true, false},
 		{"days", "1\n2\n1\n1\n3\nYES\n", 3, true, true, false},
-		{"move", "1\n2\n2\n3\n4\nYES\n", 4, false, false, false},
+		{"overwrite", "1\n2\n2\n3\n4\nYES\n", 4, true, true, false},
+		{"move", "1\n2\n3\n3\n4\nYES\n", 4, false, false, false},
 		{"change", "1\n1\n2\n1\n2\nr\n3\n0\n5\nYES\n", 5, true, true, false},
 		{"cancel", "1\n2\n1\n2\n\n", 12, true, true, true},
 		{"quit", "q\n", 0, false, false, true},
@@ -57,6 +58,9 @@ func TestGuide(t *testing.T) {
 				return
 			}
 			must(t, err)
+			if p.Replace != (tc.name == "overwrite") {
+				t.Fatal("wrong replace mode")
+			}
 			if len(p.Items) != tc.want || s.Copy != tc.copyMode {
 				t.Fatal(s, len(p.Items))
 			}

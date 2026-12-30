@@ -32,6 +32,7 @@ func usage() {
 Transfer options
   --from ID --to ID           Account numbers or UUIDs
   --copy                      Copy with independent IDs (latest 10 if no filter)
+  --replace                   Copy new sessions and overwrite verified copies after backup (clean)
   --clean                     Text only, with new session IDs (default)
   --turns N                   Last N turns per clean session (default 3, 48,000 text bytes max)
   --keep-think                Preserve thinking and original history format
@@ -61,6 +62,7 @@ The guide defaults to copying the last 2 days. A direct move without filters mov
 迁移选项
   --from 编号 --to 编号       来源和接收账号，可用 UUID
   --copy                      独立复制，命令行未指定范围时默认最新 10 条
+  --replace                   复制新会话，并在备份后覆盖已有副本（clean）
   --clean                     仅迁移对话文字，生成新会话 ID（默认）
   --turns N                   clean 每条会话最近 N 轮（默认 3，正文最多 48,000 字节）
   --keep-think                保留推理块和原历史格式
@@ -193,21 +195,32 @@ restart:
 			return p, spec, e
 		}
 		a, b := all[src-1], all[dst-1]
-		fmt.Println(tr("\n2/4  Choose action\n  1  Copy (keep originals)\n  2  Move (remove originals)", "\n2/4  选择操作\n  1  复制，保留原会话\n  2  移动，移除原会话"))
-		action, e := number(tr("Action [1] > ", "选择操作 [1] > "), 1, 2)
-		if e != nil {
-			return p, spec, e
+		fmt.Println(tr("\n2/4  Choose action\n  1  Copy and skip duplicates\n  2  Copy and overwrite duplicates\n  3  Move", "\n2/4  选择操作\n  1  复制并跳过重复\n  2  复制并覆盖重复\n  3  移动"))
+		action := 0
+		for {
+			action, e = number(tr("Action [1] > ", "选择操作 [1] > "), 1, 3)
+			if e != nil {
+				return p, spec, e
+			}
+			if action != 2 || !keep {
+				break
+			}
+			fmt.Println(tr("Overwrite requires clean mode. Restart without --keep-think or select 1 or 3.", "覆盖仅支持 clean 模式，请去掉 --keep-think 重启向导，或选择 1、3。"))
 		}
 		quick := false
 		for {
 			if quick {
-				spec = selection{Copy: action == 1, Limit: 5}
+				spec = selection{Copy: action != 3, Limit: 5}
 				quick = false
 			} else {
-				spec, e = chooseScope(action == 1, time.Now())
+				spec, e = chooseScope(action != 3, time.Now())
 				if e != nil {
 					return p, spec, e
 				}
+			}
+			if action == 2 {
+				spec.Copy = true
+				spec.Replace = true
 			}
 			spec.KeepThink = keep
 			spec.Turns = turns
@@ -277,7 +290,9 @@ func showPreview(r *os.Root, p plan, spec selection) error {
 		fmt.Println(tr("Range: ALL eligible sessions", "范围：全部符合条件的会话"))
 	}
 	spec.describe(p)
-	if spec.Copy {
+	if spec.Replace {
+		describeReplacement(p)
+	} else if spec.Copy {
 		fmt.Printf(tr("Copy %d sessions. Originals stay in place.\n", "将复制 %d 条，原会话全部保留。\n"), len(p.Items))
 	} else {
 		fmt.Printf(tr("Move %d sessions. These will be removed from the source.\n", "将移动 %d 条，移除来源账号中的对应记录。\n"), len(p.Items))

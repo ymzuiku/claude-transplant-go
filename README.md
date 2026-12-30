@@ -67,11 +67,28 @@ claude-tg --from 1 --to 4 --copy --days 2
 
 **Direct commands have different defaults.** With no range, `--copy` selects the latest 10. Omitting `--copy` moves records, and a move without filters selects **all eligible sessions**. Use the guide to copy all. `--yes` skips confirmation and requires both endpoints for transfers.
 
+### Handling duplicates
+
+| Guide option | Behavior |
+| --- | --- |
+| 1. Copy and skip duplicates (default) | Add new sessions only. |
+| 2. Copy and overwrite duplicates | Add new sessions and replace verified copies with clean copies from the source. |
+| 3. Move | Move eligible sessions and remove their source sidebar entries. |
+
+```sh
+claude-tg --from 1 --to 4 --replace --limit 40 --dry-run
+claude-tg --from 1 --to 4 --replace --limit 40
+```
+
+`--replace` implies `--copy` and clean mode. It cannot be combined with `--keep-think`. With no range the direct command selects the latest 10. The guide defaults to 2 days. Check both the new and overwrite counts. A limit selects the latest source sessions, not a fixed previous batch.
+
+Only copies matching a local receipt, both accounts and the destination session IDs can be overwritten. Ambiguous copies are skipped. Before any replacement, the CLI backs up the entire selected set of previous copies (sidebar records, transcripts and companion folders) under `.claude-tg/<batch>/previous` and verifies the backups. Allow enough free space. A backup error stops the batch before placement. Destination-only messages are not merged. New copies use fresh IDs and old transcript files stay on disk. `claude-tg undo` restores the prior sidebar entries and removes unchanged new entries. Close Claude first.
+
 ### History format
 
 **Clean is the default for both copy and move**, including the guide. By default it keeps the **last 3 turns per session**. One turn is a user message and the assistant text that follows. Use `--turns 5` to change the count. Each session has a 48,000 UTF-8 byte text budget. Earlier turns are dropped first. If the latest turn alone exceeds the budget, only the first and last messages are kept and may be shortened. This is a local size limit, not a model token count. Clean mode creates new Desktop and CLI IDs and rebuilds a text-only conversation. It retains ordinary user and assistant text, the title and project location. It excludes thinking and signatures, tools and results, attachments, companion folders and remote bridge events. A text-only transcript can still contain sensitive content. Review it before sharing. If no usable text remains the transfer stops without removing that source record.
 
-- **Copy** keeps the original. Repeating the transfer skips existing copies identified by source markers or local receipts and destination records. Later edits do not sync. Changing modes does not replace earlier copies.
+- **Copy** keeps the original. By default, repeating the transfer skips existing copies identified by source markers or local receipts and destination records. Later edits do not sync. Changing modes does not replace earlier copies.
 - **Move** removes the source sidebar entry after verification. The original record is backed up and the original transcript remains on disk. Use `undo` to restore the entry.
 - **Keep thinking** with `claude-tg --keep-think` in the guide or `claude-tg --from 1 --to 4 --copy --keep-think --dry-run` for a preview. This keeps the full history format without the clean turn and byte limits. Copies retain thinking blocks and companion files and clear bridge routing. Moves reuse the original transcript and IDs. Project files and external paths remain shared in both modes.
 
@@ -148,11 +165,28 @@ claude-tg --zh --from 1 --to 4 --copy --days 2
 
 **直接执行命令时，默认范围与向导不同。** 单独使用 `--copy` 默认复制最新 10 条。省略 `--copy` 会执行移动，未加筛选时会移动**全部符合条件的会话**。要复制全部，请在向导中选「复制」和「全部」。`--yes` 跳过确认，迁移时必须明确指定来源和接收账号。
 
+### 如何处理重复会话
+
+| 向导选项 | 行为 |
+| --- | --- |
+| 1. 复制并跳过重复（默认） | 只新增尚未复制的会话。 |
+| 2. 复制并覆盖重复 | 新会话正常复制，已核实的旧副本先备份，再从源会话生成 clean 副本。 |
+| 3. 移动 | 移动符合条件的会话，移除来源账号的对应侧边栏记录。 |
+
+```sh
+claude-tg --zh --from 1 --to 4 --replace --limit 40 --dry-run
+claude-tg --zh --from 1 --to 4 --replace --limit 40
+```
+
+`--replace` 自动启用复制和 clean 模式，不能与 `--keep-think` 同用。命令行不指定范围时选最新 10 条，向导仍默认最近 2 天。请核对预览中的新增和覆盖数量。`--limit 40` 按当前来源账号的活动时间选最新 40 条，不锁定某个历史批次。
+
+只有本机复制清单、来源和接收账号、目标会话 ID 都能对应的旧副本才会被覆盖，无法核实的副本会跳过。程序先把本批待覆盖的旧记录、对话文件和关联目录全部备份到 `.claude-tg/<批次>/previous` 并校验，再开始写入。请预留备份空间。备份失败会停止本批操作。目标端新增消息不会合并进新副本。新副本使用独立 ID，旧对话文件仍留在本机。退出 Claude 后可用 `claude-tg --zh undo` 恢复旧侧边栏记录，并移除未变化的新记录。
+
 ### 历史记录格式
 
 **复制和移动默认都使用 clean 模式**，向导与直接命令一致。默认每条会话仅保留**最近 3 轮**。一轮包括一条用户提问及后续助手文字。可用 `--turns 5` 改成 5 轮。每条会话正文最多 48,000 个 UTF-8 字节，优先舍弃较早的整轮。最后一轮单独超限时，仅保留首尾消息并按需截短。字节数与模型 token 数不同。工具生成新的桌面版和 CLI 会话 ID，用普通用户消息和助手回复中的文字重建对话，保留标题与项目位置。推理块、签名、工具调用和结果、附件、关联目录和远程连接事件不会进入新会话。普通文字可能包含敏感信息，跨账号分享前请核对。若没有可用文字，工具会停止并保留该条源记录。
 
-- **复制**保留原会话。工具根据来源标记或本机清单与目标记录的匹配结果去重，后续消息不会自动同步。切换模式不会替换之前的副本。
+- **复制**保留原会话。默认根据来源标记或本机清单与目标记录的匹配结果去重，后续消息不会自动同步。切换模式不会替换之前的副本。
 - **移动**在校验成功后移除来源账号的侧边栏记录。工具会备份原记录，原始对话文件仍在本机，可通过 `undo` 恢复原入口。
 - **保留推理块**可运行 `claude-tg --zh --keep-think` 进入向导，或运行 `claude-tg --zh --from 1 --to 4 --copy --keep-think --dry-run` 预览。此模式沿用完整历史格式，不受 clean 轮数与字节限制，复制时保留推理块与关联文件，清除远程连接信息。移动时沿用原对话文件和 ID。两种模式都共用项目文件和外部路径。
 
