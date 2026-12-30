@@ -84,7 +84,7 @@ func describeReplacement(p plan) {
 			changed++
 		}
 	}
-	fmt.Printf(tr("New: %d · Replace: %d (%d records changed). Back up first. Destination edits are not merged. Originals stay in place.\n", "新增 %d 条，覆盖 %d 条（其中 %d 条记录有变化）。先备份，目标端新增内容不合并，源会话保留。\n"), len(p.Items)-p.replacements(), p.replacements(), changed)
+	fmt.Printf(tr("New: %d · Replace: %d (%d records changed). Back up first. Destination edits are not merged.\n", "新增 %d 条，覆盖 %d 条（其中 %d 条记录有变化）。先备份，目标端新增内容不合并。\n"), len(p.Items)-p.replacements(), p.replacements(), changed)
 }
 
 func backupFile(src, dst *os.Root, from, to string) error {
@@ -212,4 +212,12 @@ func restorePrevious(r *os.Root, p plan, x entry, dir string) error {
 		return errors.New(tr("Previous backup changed", "旧副本备份发生变化"))
 	}
 	return publish(r, dst, data)
+}
+
+func retirePrevious(r *os.Root, p plan, x entry, backup string) error {
+	old := p.To + "/" + x.Old.Name
+	if e := check(r, old, x.Old.Hash); e != nil {
+		return e
+	}
+	return r.Rename(old, backup+".retired")
 }

@@ -9,6 +9,11 @@ import (
 )
 
 func TestReplaceAndRestore(t *testing.T) {
+	for _, mode := range []selection{{Copy: true, Replace: true}, {Copy: true, KeepThink: true, Replace: true}, {Replace: true}, {KeepThink: true, Replace: true}} {
+		testReplacement(t, mode)
+	}
+}
+func testReplacement(t *testing.T, spec selection) {
 	root := t.TempDir()
 	r, err := os.OpenRoot(root)
 	must(t, err)
@@ -53,10 +58,12 @@ func TestReplaceAndRestore(t *testing.T) {
 	must(t, r.WriteFile(base+"/subagents/demo", []byte("private"), 0600))
 	must(t, r.WriteFile(base+".jsonl", []byte("new destination message"), 0600))
 	add()
-	if len(preview(selection{Copy: true}).Items) != 1 {
+	skip := spec
+	skip.Replace = false
+	if len(preview(skip).Items) != 1 {
 		t.Fatal("skip mode")
 	}
-	spec := selection{Copy: true, Replace: true}
+
 	p := preview(spec)
 	if p.replacements() != 1 || len(p.Items) != 2 {
 		t.Fatal(p)
@@ -76,20 +83,28 @@ func TestReplaceAndRestore(t *testing.T) {
 	must(t, apply(r, p))
 	all, e = accounts(root)
 	must(t, e)
-	if len(all[1].Files) != 2 || len(all[0].Files) != 2 {
+	expected := 0
+	if spec.Copy {
+		expected = 2
+	}
+	if len(all[1].Files) != 2 || len(all[0].Files) != expected {
 		t.Fatal("wrong count")
 	}
 	if _, e = r.Stat(file); !os.IsNotExist(e) {
 		t.Fatal("old record still visible")
 	}
 	for _, x := range p.Items {
-		b, e := read(r, "projects/demo/"+x.NewCLI+".jsonl")
+		cli := x.NewCLI
+		if cli == "" {
+			cli = x.CLI
+		}
+		b, e := read(r, "projects/demo/"+cli+".jsonl")
 		must(t, e)
-		if strings.Contains(string(b), "SECRET") {
+		if strings.Contains(string(b), "SECRET") != spec.KeepThink {
 			t.Fatal("not clean")
 		}
 	}
-	if preview(spec).replacements() != 2 {
+	if spec.Copy && preview(spec).replacements() != 2 {
 		t.Fatal("receipt mismatch")
 	}
 	backups, e := filepath.Glob(filepath.Join(root, state, "*", "previous", old.NewCLI, old.NewCLI, "subagents", "demo"))
@@ -110,7 +125,7 @@ func TestReplaceAndRestore(t *testing.T) {
 	must(t, check(r, base+".jsonl", hash([]byte("new destination message"))))
 	all, e = accounts(root)
 	must(t, e)
-	if len(all[1].Files) != 1 || preview(spec).replacements() != 1 {
+	if len(all[0].Files) != 2 || len(all[1].Files) != 1 || preview(spec).replacements() != 1 {
 		t.Fatal("undo")
 	}
 }

@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.5.0"
+const version = "1.6.0"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -173,10 +173,6 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 	return selectPlan(r, a, b, pool, selection{})
 }
 func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, error) {
-	if spec.Replace {
-		spec.Copy = true
-		spec.KeepThink = false
-	}
 	p := plan{Replace: spec.Replace, Clean: !spec.KeepThink, Copy: spec.Copy, Pool: pool, From: a.Key, To: b.Key, Skips: map[string]int{}}
 	if a.Key == b.Key {
 		return p, errors.New(tr("Source and destination must differ", "源和目标相同"))
@@ -227,10 +223,8 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 		}
 		copied[v.ClaudeTgSourceID] = true
 	}
-	if spec.Copy || p.Clean {
-		if e := receiptCopies(r, b.Key, seen, copied, idx); e != nil {
-			return p, e
-		}
+	if e := receiptCopies(r, b.Key, seen, copied, idx); e != nil {
+		return p, e
 	}
 	for _, name := range a.Files {
 		data, e := read(r, a.Key+"/"+name)
@@ -288,9 +282,6 @@ func check(r *os.Root, path, want string) error {
 	return nil
 }
 func apply(r *os.Root, p plan) (err error) {
-	if p.Replace && (!p.Copy || !p.Clean) {
-		return errors.New(tr("Replacement requires clean copies", "替换仅支持 clean 复制"))
-	}
 	if p.Copy || p.Clean {
 		if e := prepareCopies(r, &p); e != nil {
 			return e
@@ -318,14 +309,14 @@ func apply(r *os.Root, p plan) (err error) {
 		if e != nil {
 			return e
 		}
+		if x.Old.Name != "" && p.Replace {
+			if e = check(r, p.To+"/"+x.Old.Name, x.Old.Hash); e != nil {
+				return e
+			}
+		}
 		if p.Copy || p.Clean {
 			if !p.Copy {
 				if e = publish(r, backup, b); e != nil {
-					return e
-				}
-			}
-			if p.Replace && x.Old.Name != "" {
-				if e = check(r, p.To+"/"+x.Old.Name, x.Old.Hash); e != nil {
 					return e
 				}
 			}
@@ -336,11 +327,7 @@ func apply(r *os.Root, p plan) (err error) {
 				if e = check(r, p.To+"/"+x.Target, x.After); e != nil {
 					return e
 				}
-				old := p.To + "/" + x.Old.Name
-				if e = check(r, old, x.Old.Hash); e != nil {
-					return e
-				}
-				if e = r.Rename(old, backup+".retired"); e != nil {
+				if e = retirePrevious(r, p, x, backup); e != nil {
 					return e
 				}
 			}
@@ -374,6 +361,11 @@ func apply(r *os.Root, p plan) (err error) {
 		}
 		if e = check(r, dst, x.After); e != nil {
 			return e
+		}
+		if p.Replace && x.Old.Name != "" {
+			if e = retirePrevious(r, p, x, backup); e != nil {
+				return e
+			}
 		}
 		if e = check(r, src, x.Before); e != nil {
 			return e
@@ -465,6 +457,11 @@ func undo(r *os.Root) error {
 		if e = check(r, src, x.Before); e != nil {
 			return e
 		}
+		if p.Replace && x.Old.Name != "" {
+			if e = restorePrevious(r, p, x, dir); e != nil {
+				return e
+			}
+		}
 		if e = check(r, dst, x.After); e == nil {
 			if e = r.Remove(dst); e != nil {
 				return e
@@ -545,8 +542,8 @@ func run() error {
 		return errors.New(tr("Invalid arguments. See claude-tg --help", "参数无效，请查看 claude-tg --help"))
 	}
 
-	if *replace && (*keep || cmd != "move") {
-		return errors.New(tr("--replace requires clean transfers and cannot use --keep-think", "--replace 仅支持 clean 迁移，不能与 --keep-think 同用"))
+	if *replace && cmd != "move" {
+		return errors.New(tr("Use --replace only for transfers", "--replace 仅适用于迁移"))
 	}
 	if *turns < 1 {
 		return errors.New(tr("--turns requires a positive integer", "--turns 需要正整数"))
@@ -615,7 +612,9 @@ func run() error {
 		}
 		people := identitiesFor(home, *root, config, all)
 		info, err := os.Stdout.Stat()
-		people.show(all, *details, err == nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("NO_COLOR") == "")
+		if !wizard || !interactive() {
+			people.show(all, *details, err == nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("NO_COLOR") == "")
+		}
 		if cmd == "name" {
 			return nil
 		}
@@ -623,7 +622,11 @@ func run() error {
 			return nil
 		}
 		if wizard {
-			p, spec, e = guide(r, all, people, *pool, *details, *keep, *turns)
+			launch := guide
+			if interactive() {
+				launch = terminalGuide
+			}
+			p, spec, e = launch(r, all, people, *pool, *details, *keep, *turns)
 			if errors.Is(e, cancelled) {
 				fmt.Println(tr("Cancelled.", "已取消"))
 				return nil
@@ -636,14 +639,20 @@ func run() error {
 				return errors.New(tr("Specify both --from and --to with --yes", "--yes 需要明确 --from 和 --to"))
 			}
 			if *from == "" {
-				*from = ask(tr("Source account > ", "选择来源账号编号 > "))
+				*from, e = accountPrompt(all, people, *details, "")
+				if e != nil {
+					return e
+				}
 			}
 			a, e := pick(all, *from)
 			if e != nil {
 				return e
 			}
 			if *to == "" {
-				*to = ask(tr("Destination account > ", "选择接收账号编号 > "))
+				*to, e = accountPrompt(all, people, *details, a.Key)
+				if e != nil {
+					return e
+				}
 			}
 			b, e := pick(all, *to)
 			if e != nil {
@@ -690,7 +699,7 @@ func run() error {
 	} else {
 		fmt.Println(tr("Undo last batch. For copies only sidebar entries are removed.", "撤销最近一次移动或复制（复制仅撤回侧边栏记录）"))
 	}
-	if (cmd == "undo" || !wizard) && !*yes && ask(tr("Quit Desktop and CLI, verify sharing permissions and type YES to confirm > ", "请完全退出 Claude Desktop 和 CLI，核对账号及数据共享权限，输入 YES 确认 > ")) != "YES" {
+	if (cmd == "undo" || !wizard) && !*yes && !confirmChoice(tr("Quit Desktop and CLI, verify sharing permissions and type YES to confirm > ", "请完全退出 Claude Desktop 和 CLI，核对账号及数据共享权限，输入 YES 确认 > ")) {
 		fmt.Println(tr("Cancelled.", "已取消"))
 		return nil
 	}
@@ -718,6 +727,10 @@ func run() error {
 }
 func main() {
 	if e := run(); e != nil {
+		if errors.Is(e, cancelled) {
+			fmt.Println(tr("Cancelled.", "已取消"))
+			return
+		}
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}

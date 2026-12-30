@@ -61,14 +61,12 @@ func activity(b []byte) int64 {
 }
 
 func (s selection) filter(p *plan, copied map[string]bool) {
-	if !s.Copy && s.KeepThink && s.Since == 0 && s.Limit == 0 {
-		return
-	}
+
 	sort.SliceStable(p.Items, func(i, j int) bool { return p.Items[i].Active > p.Items[j].Active })
 	kept := p.Items[:0]
 	selected := 0
 	for i, x := range p.Items {
-		if x.Active > 0 && (s.Replace || (!s.Copy && s.KeepThink) || !copied[x.CLI]) {
+		if x.Active > 0 && (s.Replace || !copied[x.CLI]) {
 			if p.latest == 0 {
 				p.latest = x.Active
 			}
@@ -81,7 +79,7 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 			continue
 		}
 		selected++
-		if !s.Replace && (s.Copy || !s.KeepThink) && copied[x.CLI] {
+		if !s.Replace && copied[x.CLI] {
 			p.Skips[tr("already copied", "目标已有副本")]++
 			continue
 		}
@@ -92,6 +90,9 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 
 func (s selection) describe(p plan) {
 	s.describeMode()
+	if !s.Replace {
+		fmt.Println(tr("Existing copies: skip", "已有会话：跳过"))
+	}
 	if s.Since != 0 {
 		fmt.Printf(tr("Active since %s\n", "活动时间从 %s 起\n"), time.UnixMilli(s.Since).Format("2006-01-02 15:04 MST"))
 	}

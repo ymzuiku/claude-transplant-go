@@ -38,13 +38,16 @@ func TestGuide(t *testing.T) {
 		want               int
 		copyMode, zh, stop bool
 	}{
-		{"default", "1\n2\n\n\n\nYES\n", 2, true, false, false},
-		{"all", "1\n2\n1\n2\nYES\n", 12, true, true, false},
-		{"days", "1\n2\n1\n1\n3\nYES\n", 3, true, true, false},
-		{"overwrite", "1\n2\n2\n3\n4\nYES\n", 4, true, true, false},
-		{"move", "1\n2\n3\n3\n4\nYES\n", 4, false, false, false},
-		{"change", "1\n1\n2\n1\n2\nr\n3\n0\n5\nYES\n", 5, true, true, false},
-		{"cancel", "1\n2\n1\n2\n\n", 12, true, true, true},
+		{"default", "1\n2\n\n\n\n\nYES\n", 2, true, false, false},
+		{"all", "1\n2\n1\n1\n2\nYES\n", 12, true, true, false},
+		{"days", "1\n2\n1\n1\n1\n3\nYES\n", 3, true, true, false},
+		{"overwrite", "1\n2\n1\n2\n3\n4\nYES\n", 4, true, true, false},
+		{"full", "1\n2\n2\n1\n2\nYES\n", 12, true, true, false},
+		{"full overwrite", "1\n2\n2\n2\n2\nYES\n", 12, true, true, false},
+		{"move overwrite", "1\n2\n3\n2\n2\nYES\n", 12, false, true, false},
+		{"move", "1\n2\n3\n1\n3\n4\nYES\n", 4, false, false, false},
+		{"change", "1\n1\n2\n1\n1\n2\nr\n3\n0\n5\nYES\n", 5, true, true, false},
+		{"cancel", "1\n2\n1\n1\n2\n\n", 12, true, true, true},
 		{"quit", "q\n", 0, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,7 +61,10 @@ func TestGuide(t *testing.T) {
 				return
 			}
 			must(t, err)
-			if p.Replace != (tc.name == "overwrite") {
+			if p.Clean == strings.HasPrefix(tc.name, "full") {
+				t.Fatal("wrong format")
+			}
+			if p.Replace != strings.Contains(tc.name, "overwrite") {
 				t.Fatal("wrong replace mode")
 			}
 			if len(p.Items) != tc.want || s.Copy != tc.copyMode {
@@ -73,11 +79,11 @@ func TestGuide(t *testing.T) {
 		b = []byte(strings.Replace(string(b), "lastActivityAt\":", "lastActivityAt\":1,\"old\":", 1))
 		must(t, r.WriteFile(file, b, 0600))
 	}
-	input = bufio.NewScanner(strings.NewReader("1\n2\n\n\n\n\nYES\n"))
+	input = bufio.NewScanner(strings.NewReader("1\n2\n\n\n\n\n\nYES\n"))
 	if _, _, e := guide(r, all, identities{}, filepath.Join(root, "projects"), true, false, defaultTurns); e != cancelled {
 		t.Fatal("empty preview did not exit")
 	}
-	input = bufio.NewScanner(strings.NewReader("1\n2\n\n\n\n5\nYES\n"))
+	input = bufio.NewScanner(strings.NewReader("1\n2\n\n\n\n\n5\nYES\n"))
 	p, _, e := guide(r, all, identities{}, filepath.Join(root, "projects"), true, false, defaultTurns)
 	must(t, e)
 	if len(p.Items) != 5 {

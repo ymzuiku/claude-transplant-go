@@ -32,7 +32,7 @@ func usage() {
 Transfer options
   --from ID --to ID           Account numbers or UUIDs
   --copy                      Copy with independent IDs (latest 10 if no filter)
-  --replace                   Copy new sessions and overwrite verified copies after backup (clean)
+  --replace                   Copy new sessions and overwrite verified copies after backup
   --clean                     Text only, with new session IDs (default)
   --turns N                   Last N turns per clean session (default 3, 48,000 text bytes max)
   --keep-think                Preserve thinking and original history format
@@ -48,6 +48,7 @@ General options
   --help, -h                  Show this help
   --version                   Print version
 
+Use ↑ ↓ to select, Enter to confirm, Esc to go back, and ← → to adjust the range.
 The guide defaults to copying the last 2 days. A direct move without filters moves all eligible sessions.
   claude-tg --from 1 --to 4 --copy --days 2 --dry-run`,
 		`claude-tg  |  Claude Code 本地会话
@@ -62,7 +63,7 @@ The guide defaults to copying the last 2 days. A direct move without filters mov
 迁移选项
   --from 编号 --to 编号       来源和接收账号，可用 UUID
   --copy                      独立复制，命令行未指定范围时默认最新 10 条
-  --replace                   复制新会话，并在备份后覆盖已有副本（clean）
+  --replace                   复制新会话，并在备份后覆盖已有副本
   --clean                     仅迁移对话文字，生成新会话 ID（默认）
   --turns N                   clean 每条会话最近 N 轮（默认 3，正文最多 48,000 字节）
   --keep-think                保留推理块和原历史格式
@@ -78,6 +79,7 @@ The guide defaults to copying the last 2 days. A direct move without filters mov
   --help, -h                  显示帮助
   --version                   显示版本
 
+↑ ↓ 选择，Enter 确认，Esc 返回，← → 调整范围。
 向导默认复制最近 2 天。直接执行移动命令且未指定范围时会移动全部符合条件的会话。
   claude-tg --zh --from 1 --to 4 --copy --days 2 --dry-run`))
 }
@@ -195,17 +197,19 @@ restart:
 			return p, spec, e
 		}
 		a, b := all[src-1], all[dst-1]
-		fmt.Println(tr("\n2/4  Choose action\n  1  Copy and skip duplicates\n  2  Copy and overwrite duplicates\n  3  Move", "\n2/4  选择操作\n  1  复制并跳过重复\n  2  复制并覆盖重复\n  3  移动"))
-		action := 0
-		for {
-			action, e = number(tr("Action [1] > ", "选择操作 [1] > "), 1, 3)
-			if e != nil {
-				return p, spec, e
-			}
-			if action != 2 || !keep {
-				break
-			}
-			fmt.Println(tr("Overwrite requires clean mode. Restart without --keep-think or select 1 or 3.", "覆盖仅支持 clean 模式，请去掉 --keep-think 重启向导，或选择 1、3。"))
+		fmt.Println(tr("\n2/4  Choose action\n  1  Copy as plain text\n  2  Copy full history\n  3  Move", "\n2/4  选择操作\n  1  复制并且清理成普通文本\n  2  复制\n  3  移动"))
+		defaultAction := 1
+		if keep {
+			defaultAction = 2
+		}
+		action, e := number(fmt.Sprintf(tr("Action [%d] > ", "选择操作 [%d] > "), defaultAction), defaultAction, 3)
+		if e != nil {
+			return p, spec, e
+		}
+		fmt.Println(tr("\nExisting copies\n  1  Skip\n  2  Back up and overwrite", "\n已有的会话怎么处理？\n  1  跳过\n  2  备份后覆盖"))
+		conflict, e := number(tr("Choice [1] > ", "选择处理方式 [1] > "), 1, 2)
+		if e != nil {
+			return p, spec, e
 		}
 		quick := false
 		for {
@@ -218,11 +222,8 @@ restart:
 					return p, spec, e
 				}
 			}
-			if action == 2 {
-				spec.Copy = true
-				spec.Replace = true
-			}
-			spec.KeepThink = keep
+			spec.Replace = conflict == 2
+			spec.KeepThink = action == 2 || action == 3 && keep
 			spec.Turns = turns
 			p, e = selectPlan(r, a, b, pool, spec)
 			if e != nil {
@@ -292,7 +293,8 @@ func showPreview(r *os.Root, p plan, spec selection) error {
 	spec.describe(p)
 	if spec.Replace {
 		describeReplacement(p)
-	} else if spec.Copy {
+	}
+	if spec.Copy {
 		fmt.Printf(tr("Copy %d sessions. Originals stay in place.\n", "将复制 %d 条，原会话全部保留。\n"), len(p.Items))
 	} else {
 		fmt.Printf(tr("Move %d sessions. These will be removed from the source.\n", "将移动 %d 条，移除来源账号中的对应记录。\n"), len(p.Items))

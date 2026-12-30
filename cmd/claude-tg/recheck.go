@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 )
 
 type changes struct{ added, removed, updated int }
@@ -71,7 +70,7 @@ func transfer(r *os.Root, approved plan, spec selection, automatic bool) error {
 		if err := showPreview(r, fresh, spec); err != nil {
 			return err
 		}
-		if strings.TrimSpace(ask(tr("Quit Claude Desktop and CLI. Type YES to confirm this new preview or Enter to cancel > ", "请退出 Claude 桌面版和命令行。输入 YES 确认新预览，回车取消 > "))) != "YES" {
+		if !confirmChoice(tr("Quit Claude Desktop and CLI. Type YES to confirm this new preview or Enter to cancel > ", "请退出 Claude 桌面版和命令行。输入 YES 确认新预览，回车取消 > ")) {
 			return cancelled
 		}
 		approved = fresh

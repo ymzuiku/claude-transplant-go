@@ -35,9 +35,9 @@ go install ./cmd/claude-tg
 
 1. Open Code in each account and create a session in the destination so its folder is recognizable. Back up important data. Verify that the destination account and organization may access the conversations.
 2. Finish active work and **fully quit Claude Desktop and the CLI** before previewing. On Windows, check the system tray. Closing a window can leave the app running.
-3. Run `claude-tg` for English or `claude-tg --zh` for Chinese. Choose the source and destination by number. The CLI and Desktop account labels can differ.
-4. Press Enter at the action, range and day prompts to **copy the last 2 days** (48 hours). You can also move sessions, choose all eligible sessions or select the latest N.
-5. Review the direction, count and sample titles. Enter `YES` to apply. Enter alone cancels, `r` changes the range, `b` restarts and `q` exits. If nothing matches, press `5` when offered to preview the latest five.
+3. Run `claude-tg` for English or `claude-tg --zh` for Chinese. Select the source and destination accounts. The CLI and Desktop account labels can differ.
+4. Use **↑ ↓** to select and **Enter** to continue. Choose plain text, full copy or move, then skip existing copies or back up and overwrite. Choose a range. **← →** or typing digits changes the number of days or sessions. The defaults copy plain text for the last 2 days and skip duplicates. **Esc** goes back, **q** exits.
+5. Review the direction, counts and titles. **← →** pages through the list. The initial choice returns to the range menu. Select the action below it and press Enter to start. With no matches you can adjust the range or preview the latest five when offered. If standard input or output is redirected, the numbered fallback uses `YES` for confirmation.
 6. Wait for the completed count, percentage and elapsed time. Reopen Desktop in the destination account. Completion confirms local file operations. Check the project and archive filters in Desktop to verify visibility.
 
 ### Commands
@@ -71,16 +71,18 @@ claude-tg --from 1 --to 4 --copy --days 2
 
 | Guide option | Behavior |
 | --- | --- |
-| 1. Copy and skip duplicates (default) | Add new sessions only. |
-| 2. Copy and overwrite duplicates | Add new sessions and replace verified copies with clean copies from the source. |
-| 3. Move | Move eligible sessions and remove their source sidebar entries. |
+| 1. Copy as plain text (default) | Keep the latest 3 turns of text in a fresh session. |
+| 2. Copy full history | Retain the original conversation format, thinking blocks and companion files. |
+| 3. Move | Remove the source entry after verification. The default format is clean. |
+
+Then choose **1. Skip** (default) or **2. Back up and overwrite**. This choice applies to all three actions. Skipped sessions stay in the source account.
 
 ```sh
 claude-tg --from 1 --to 4 --replace --limit 40 --dry-run
 claude-tg --from 1 --to 4 --replace --limit 40
 ```
 
-`--replace` implies `--copy` and clean mode. It cannot be combined with `--keep-think`. With no range the direct command selects the latest 10. The guide defaults to 2 days. Check both the new and overwrite counts. A limit selects the latest source sessions, not a fixed previous batch.
+`--replace` implies `--copy` and defaults to clean mode. Add `--keep-think` for full history. Use the guide to move with overwrite. With no range the direct command selects the latest 10. The guide defaults to 2 days. Check both the new and overwrite counts. A limit selects the latest source sessions, not a fixed previous batch.
 
 Only copies matching a local receipt, both accounts and the destination session IDs can be overwritten. Ambiguous copies are skipped. Before any replacement, the CLI backs up the entire selected set of previous copies (sidebar records, transcripts and companion folders) under `.claude-tg/<batch>/previous` and verifies the backups. Allow enough free space. A backup error stops the batch before placement. Destination-only messages are not merged. New copies use fresh IDs and old transcript files stay on disk. `claude-tg undo` restores the prior sidebar entries and removes unchanged new entries. Close Claude first.
 
@@ -133,9 +135,9 @@ go install ./cmd/claude-tg
 
 1. 分别登录两个账号，在接收账号的 Code 中新建一条会话，方便识别目标目录。先备份重要数据，确认接收账号和组织有权访问这些对话。
 2. 等待任务结束，**在预览前完全退出 Claude 桌面版和命令行**。Windows 用户请检查系统托盘，关闭窗口后程序可能仍在后台运行。
-3. 运行 `claude-tg --zh` 打开中文向导，或用 `claude-tg` 打开英文向导。按编号选择来源和接收账号。「当前命令行」与「桌面版上次使用」可能不同。
-4. 在操作、范围、天数三处按回车，默认**复制最近 2 天**（过去 48 小时）的会话。也可选择移动、全部符合条件的会话或最新若干条。
-5. 核对方向、数量和预览标题。输入 `YES` 执行，直接回车取消，`r` 重选范围，`b` 重新开始，`q` 退出。若未匹配到会话，可在出现提示时按 `5` 预览最新 5 条。
+3. 运行 `claude-tg --zh` 打开中文向导，或用 `claude-tg` 打开英文向导。用方向键选择来源和接收账号。「当前命令行」与「桌面版上次使用」可能不同。
+4. 用 **↑ ↓** 选择，**Enter** 继续。先选普通文本复制、完整复制或移动，再选跳过或备份后覆盖。选择范围时，用 **← →** 调整天数或条数，也可直接输入数字。默认复制最近 2 天的普通文本并跳过已有副本。**Esc** 返回上一步，**q** 退出。
+5. 核对方向、数量和标题，用 **← →** 翻页。默认选中「重新选择范围」，按 **↓** 选中执行项，再按 **Enter** 才会开始。没有匹配时可以改范围，也可在出现提示时直接预览最新 5 条。输入或输出被重定向时，程序改用编号提示，输入 `YES` 才会执行。
 6. 进度条显示完成条数、百分比和耗时。完成后重新打开桌面版，登录接收账号。进度达到 100% 表示本地文件操作完成，还需在桌面版核对项目分组、归档状态和筛选条件。
 
 ### 常用命令
@@ -169,16 +171,18 @@ claude-tg --zh --from 1 --to 4 --copy --days 2
 
 | 向导选项 | 行为 |
 | --- | --- |
-| 1. 复制并跳过重复（默认） | 只新增尚未复制的会话。 |
-| 2. 复制并覆盖重复 | 新会话正常复制，已核实的旧副本先备份，再从源会话生成 clean 副本。 |
-| 3. 移动 | 移动符合条件的会话，移除来源账号的对应侧边栏记录。 |
+| 1. 复制并且清理成普通文本（默认） | 生成新会话，默认只保留最近 3 轮文字。 |
+| 2. 复制 | 保留完整历史格式、推理块和关联文件。 |
+| 3. 移动 | 校验成功后移除来源记录，默认使用 clean 格式。 |
+
+接着选择 **1. 跳过**（默认）或 **2. 备份后覆盖**。三种操作都支持这两种处理方式。移动时，跳过的会话仍保留在来源账号。
 
 ```sh
 claude-tg --zh --from 1 --to 4 --replace --limit 40 --dry-run
 claude-tg --zh --from 1 --to 4 --replace --limit 40
 ```
 
-`--replace` 自动启用复制和 clean 模式，不能与 `--keep-think` 同用。命令行不指定范围时选最新 10 条，向导仍默认最近 2 天。请核对预览中的新增和覆盖数量。`--limit 40` 按当前来源账号的活动时间选最新 40 条，不锁定某个历史批次。
+`--replace` 默认使用 clean 复制，可加 `--keep-think` 保留完整历史。如需移动并覆盖，请使用交互向导。命令行不指定范围时选最新 10 条，向导仍默认最近 2 天。请核对预览中的新增和覆盖数量。`--limit 40` 按当前来源账号的活动时间选最新 40 条，不锁定某个历史批次。
 
 只有本机复制清单、来源和接收账号、目标会话 ID 都能对应的旧副本才会被覆盖，无法核实的副本会跳过。程序先把本批待覆盖的旧记录、对话文件和关联目录全部备份到 `.claude-tg/<批次>/previous` 并校验，再开始写入。请预留备份空间。备份失败会停止本批操作。目标端新增消息不会合并进新副本。新副本使用独立 ID，旧对话文件仍留在本机。退出 Claude 后可用 `claude-tg --zh undo` 恢复旧侧边栏记录，并移除未变化的新记录。
 
