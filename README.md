@@ -1,80 +1,157 @@
 # claude-transplant-go
 
-Copy or move local Claude Desktop Code sessions between accounts on one computer. Go 1.25+ and a filesystem supporting hard links are required.
+[English](#english) · [简体中文](#简体中文)
+
+Copy or move local Claude Desktop **Code** sessions between accounts on the same computer.
+
+在同一台电脑的不同账号之间复制或移动 Claude 桌面版 **Code** 会话。
+
+## English
+
+[Install](#install) · [Interactive guide](#interactive-guide) · [Commands](#commands) · [Recovery](#recovery)
+
+### Install
+
+Install [Go 1.25 or later](https://go.dev/dl/). Use a local filesystem with hard-link support. Run the following in PowerShell or a terminal to install or update the CLI.
 
 ```sh
 go install github.com/ymzuiku/claude-transplant-go/cmd/claude-tg@latest
-claude-tg             # English guide
-claude-tg --zh        # 中文向导
-claude-tg --help      # Commands and flags
-claude-tg --zh --help # 中文帮助
+claude-tg --version
+claude-tg --help
 ```
 
-Choose the source and destination, then copy or move. The interactive default **copies the last 2 days** (48 hours of activity). You can also select all eligible sessions or the latest N. Check the preview, quit Claude Desktop and CLI, and type YES to apply. At confirmation, Enter cancels, r changes the range, and b starts over. Use q to exit. Confirm your destination is authorized to access these conversations. Back up important files first.
+If the command is missing, run `go env GOBIN GOPATH`. Add the first path to your user PATH. If GOBIN is empty, add the `bin` directory under GOPATH. Reopen the terminal. Typical locations are `%USERPROFILE%\go\bin` on Windows and `$HOME/go/bin` on macOS.
 
-Repeated copies skip existing copies identified by source metadata or a local receipt and a matching destination record. Later changes are not synced.
-
-Direct commands keep their original defaults. With no filter, `--copy` selects the latest 10 and a move selects all eligible records. `claude-tg undo` reverses the most recent batch. For copies it removes unchanged sidebar entries and retains transcript files.
-
-## 中文向导
-
-运行 `claude-tg --zh`，依次选择来源和接收账号。按回车默认选择复制、按天数、最近 2 天（过去 48 小时）。也可以选择全部符合条件的会话或最新若干条。预览时输入 `r` 重选范围、`b` 重新开始、回车取消，只有输入 `YES` 才会执行。没有匹配时按回车退出，按 r 重选范围，若显示 5 则可直接预览最新 5 条。其他命令也支持 `--zh`，例如 `claude-tg --zh accounts`。
-
-用 `claude-tg` 在同一台电脑的 Claude Desktop 账号之间复制或移动本地 Code 侧边栏记录。纯 Go，运行时不访问网络。参考 [Vitaliy Hayda 的 claude-transplant](https://github.com/vitaliyhayda/claude-transplant)，保留 MIT 许可。
-
-## 安装
-
-需要 Go 1.25+ 和支持硬链接的本地文件系统。
+To build from source instead, run these commands in a new checkout.
 
 ```sh
-go install github.com/ymzuiku/claude-transplant-go/cmd/claude-tg@latest
+git clone https://github.com/ymzuiku/claude-transplant-go.git
+cd claude-transplant-go
+go test ./...
+go install ./cmd/claude-tg
+```
+
+### Interactive guide
+
+1. Open Code in each account and create a session in the destination so its folder is recognizable. Back up important data. Verify that the destination account and organization may access the conversations.
+2. Finish active work and **fully quit Claude Desktop and the CLI** before previewing. On Windows, check the system tray. Closing a window can leave the app running.
+3. Run `claude-tg` for English or `claude-tg --zh` for Chinese. Choose the source and destination by number. The CLI and Desktop account labels can differ.
+4. Press Enter at the action, range and day prompts to **copy the last 2 days** (48 hours). You can also move sessions, choose all eligible sessions or select the latest N.
+5. Review the direction, count and sample titles. Enter `YES` to apply. Enter alone cancels, `r` changes the range, `b` restarts and `q` exits. If nothing matches, press `5` when offered to preview the latest five.
+6. Wait for the completed count, percentage and elapsed time. Reopen Desktop in the destination account. Completion confirms local file operations. Check the project and archive filters in Desktop to verify visibility.
+
+### Commands
+
+Account numbers below are examples. Check them before every transfer. Empty folders are hidden by default and numbering can change. For scripts use the full account/organization UUID pair shown by `accounts --all`.
+
+```sh
 claude-tg accounts
-claude-tg
+claude-tg accounts --all
+claude-tg name 4 "Work"
+claude-tg name 4 -
 ```
 
-确保 GOBIN（默认 GOPATH/bin）在 PATH 中。Windows 自动搜索 Claude-Data、MSIX 和 Roaming 目录，macOS 使用 Application Support。多个目录时用 `--root` 指向具体的 claude-code-sessions。自定义对话路径用 `--projects` 指向 projects。
-
-## 只复制最近的会话
-
-先用 `claude-tg accounts` 核对编号。示例从 1 号复制到 4 号。
+Preview a copy from account 1 to 4, then run it with confirmation.
 
 ```sh
-# 预览最新 5 条
-claude-tg --from 1 --to 4 --copy --limit 5 --dry-run
-# 复制最新 5 条，输入 YES 才会写入
-claude-tg --from 1 --to 4 --copy --limit 5
-# 复制过去 48 小时内最近 10 条
-claude-tg --from 1 --to 4 --copy --days 2 --limit 10
+claude-tg --from 1 --to 4 --copy --days 2 --dry-run
+claude-tg --from 1 --to 4 --copy --days 2
 ```
 
-- `--copy` 保留源记录，不指定范围时默认最新 10 条。指定 `--days` 后没有默认条数限制，可再加 `--limit`。去掉 `--copy` 即移动，移动不加范围时仍会选中全部合格记录。
-- 按最后活动时间从新到旧排列，缺失时用创建时间。1 天为滚动 24 小时。筛选时排除无时间的记录。先在符合迁移条件的记录中选取，再跳过目标中有来源标记或能通过本地复制清单确认的副本，不自动补入更早的会话。
-- 复制会生成新的 Desktop 和 CLI 会话 ID，复制本地 JSONL 及同名子目录，移除对话的 bridge-session 事件。项目工作区、外部路径和历史消息中引用的文件仍为原路径。预览只统计候选，写入时如遇损坏的对话或不支持的链接会停止。请先退出客户端，确认有足够磁盘空间。
-- `claude-tg undo` 对复制只撤回未变化的目标侧边栏记录，副本对话文件和关联目录保留在本机，方便恢复。源会话始终保留。
+| Goal | Command |
+| --- | --- |
+| Copy the latest 5 | `claude-tg --from 1 --to 4 --copy --limit 5` |
+| Copy up to 10 from the past 48 hours | `claude-tg --from 1 --to 4 --copy --days 2 --limit 10` |
+| Preview moving the latest 5 | `claude-tg move --from 1 --to 4 --limit 5 --dry-run` |
+| Undo the latest batch | `claude-tg undo` |
 
+**Direct commands have different defaults.** With no range, `--copy` selects the latest 10. Omitting `--copy` moves records, and a move without filters selects **all eligible sessions**. Use the guide to copy all. `--yes` skips confirmation and requires both endpoints for transfers.
 
-## 使用
+- **Copy** creates new Desktop and CLI IDs, copies the JSONL transcript and its companion folder, and keeps the original. Project files and external paths are still shared. Repeated copies skip matches found by source markers or local receipts plus a matching destination record. Later edits do not sync.
+- **Move** keeps the original IDs and transcript. It backs up the source sidebar record and removes it after verifying the destination.
+- **Filters** use last activity, falling back to creation time. One day means 24 hours. Records without dates are excluded from time and count filters. Duplicate copies are skipped after applying the limit, so the result can be smaller than requested.
 
-1. 先在目标账号的 Desktop Code 中新建一条会话，确认目录存在。完全退出 Claude Desktop 及相关 CLI、后台任务，外部备份重要数据。
-2. 运行 `claude-tg accounts` 查看邮箱、组织和会话数。「当前命令行」来自 ~/.claude.json，「桌面版上次使用」来自 Desktop 的 config.json，两者可能不同。默认隐藏空目录并保留原编号，运行 `claude-tg accounts --all` 可查看完整 UUID 和路径。
-3. 运行 `claude-tg --zh`，依次输入源、目标编号。检查预览，确认允许向目标账号及组织共享相关内容后输入 YES。重新打开 Desktop 查看结果。
+### Recovery
 
-邮箱和组织名取自本地资料及配置备份，可能过期或缺失。用 `claude-tg name 4 "工作账号"` 添加本机备注，`claude-tg name 4 -` 删除备注。备注按账号与组织组合保存在用户配置目录下的 claude-tg/labels，独立于 Claude 数据。分享终端截图前请遮住邮箱。
+- **Missing sessions** — Fully quit and reopen Desktop. Check the destination organization, project, archive status and filters. Account labels use local metadata and can be stale. If a copy is missing, check these before repeating the transfer.
+- **Paths** — The CLI looks for Windows Claude-Data, MSIX and Roaming folders or macOS Application Support. Use `--root "PATH"` for the actual `claude-code-sessions` folder and `--projects "PATH"` for the transcript directory (default `~/.claude/projects`).
+- **Skipped sessions** — A supported local record needs one matching JSONL. Recognized task, fork and SSH records, conflicting names or IDs, missing transcripts and unsupported formats can be skipped. Unreadable destination records are checked by filename only.
+- **Interrupted batch** — Operations run one session at a time. Close Claude and run `claude-tg undo` to reverse the most recent batch. It stops on changed records. Undoing a copy removes unchanged sidebar entries and keeps copied transcript files. If a crash leaves an empty `.claude-tg/lock`, verify that no transfer is running before removing it. Inspect any target created before its `.placed` marker manually.
+- **Privacy** — Keep the `.claude-tg` backup folder under the sessions root private. The CLI works locally and does not migrate cloud history or scheduled tasks. This independent tool relies on Desktop's internal file formats.
 
-以下编号仅为示例。自动化时建议使用完整的账号 UUID/组织 UUID，目录增减会影响编号。
+## 简体中文
+
+[安装](#安装) · [交互向导](#交互向导) · [常用命令](#常用命令) · [常见问题与恢复](#常见问题与恢复)
+
+### 安装
+
+先安装 [Go 1.25 或更高版本](https://go.dev/dl/)，使用支持硬链接的本地文件系统。在 PowerShell 或终端中执行以下命令即可安装或更新。
 
 ```sh
-claude-tg --from 1 --to 2 --dry-run
-claude-tg --from 1 --to 2
-claude-tg undo
+go install github.com/ymzuiku/claude-transplant-go/cmd/claude-tg@latest
+claude-tg --version
+claude-tg --zh --help
 ```
 
-`--yes` 跳过确认，迁移时必须指定两端。程序不会检测或关闭运行中的进程。
+如果系统找不到命令，运行 `go env GOBIN GOPATH`。将 GOBIN 加入用户的 PATH。若 GOBIN 为空，加入 GOPATH 下的 `bin` 目录，然后重新打开终端。Windows 常用路径为 `%USERPROFILE%\go\bin`，macOS 为 `$HOME/go/bin`。
 
-## 范围和恢复
+也可以从源码安装。
 
-- 处理 local_UUID.json，要求 ~/.claude/projects 下存在唯一同 ID 的 JSONL。保留原会话 ID、标题、星标和归档状态，清空记录中的 bridgeSessionIds 及旧账号错误字段。移动时不会改写对话文件、附件或对话中的远端连接信息。恢复对话时请检查所用账号和权限。
-- 跳过已识别的任务、分支、SSH、重复 ID、文件名冲突和不支持的源记录。无法解析的目标记录仅按文件名避让。不会合并不同版本、迁移任务注册、处理云端历史或安装菜单栏应用。
-- 移动时每次写入前在会话根目录的 .claude-tg 下保存清单和原始记录。备份包含私密信息，请妥善保管。创建目标后校验两端再移除源记录。整个批次逐条执行，失败时可能只完成一部分。
-- 完全退出客户端后用 `claude-tg undo` 撤销最近一批。遇到已变更记录会停止，保留备份。异常退出后先确认没有 claude-tg 进程，再移除残留的空目录 .claude-tg/lock。若在目标创建和写入 .placed 标记之间中断，撤销会保留未标记的目标副本，需人工核对。
-- 本项目独立于 Anthropic，依赖 Desktop 内部文件格式。运行 `go test ./...` 可在临时目录验证迁移和撤销。
+```sh
+git clone https://github.com/ymzuiku/claude-transplant-go.git
+cd claude-transplant-go
+go test ./...
+go install ./cmd/claude-tg
+```
+
+### 交互向导
+
+1. 分别登录两个账号，在接收账号的 Code 中新建一条会话，方便识别目标目录。先备份重要数据，确认接收账号和组织有权访问这些对话。
+2. 等待任务结束，**在预览前完全退出 Claude 桌面版和命令行**。Windows 用户请检查系统托盘，关闭窗口后程序可能仍在后台运行。
+3. 运行 `claude-tg --zh` 打开中文向导，或用 `claude-tg` 打开英文向导。按编号选择来源和接收账号。「当前命令行」与「桌面版上次使用」可能不同。
+4. 在操作、范围、天数三处按回车，默认**复制最近 2 天**（过去 48 小时）的会话。也可选择移动、全部符合条件的会话或最新若干条。
+5. 核对方向、数量和预览标题。输入 `YES` 执行，直接回车取消，`r` 重选范围，`b` 重新开始，`q` 退出。若未匹配到会话，可在出现提示时按 `5` 预览最新 5 条。
+6. 进度条显示完成条数、百分比和耗时。完成后重新打开桌面版，登录接收账号。进度达到 100% 表示本地文件操作完成，还需在桌面版核对项目分组、归档状态和筛选条件。
+
+### 常用命令
+
+下面的账号编号仅为示例，执行前请核对。默认隐藏空目录，目录增减可能影响编号。自动化脚本建议使用 `accounts --all` 显示的完整账号/组织 UUID 组合。
+
+```sh
+claude-tg --zh accounts
+claude-tg --zh accounts --all
+claude-tg --zh name 4 "工作账号"
+claude-tg --zh name 4 -
+```
+
+从 1 号复制到 4 号。第一行只预览，第二行确认后执行。
+
+```sh
+claude-tg --zh --from 1 --to 4 --copy --days 2 --dry-run
+claude-tg --zh --from 1 --to 4 --copy --days 2
+```
+
+| 用途 | 命令 |
+| --- | --- |
+| 复制最新 5 条 | `claude-tg --zh --from 1 --to 4 --copy --limit 5` |
+| 复制最近 48 小时内最新的 10 条 | `claude-tg --zh --from 1 --to 4 --copy --days 2 --limit 10` |
+| 预览移动最新 5 条 | `claude-tg --zh move --from 1 --to 4 --limit 5 --dry-run` |
+| 撤销最近一批操作 | `claude-tg --zh undo` |
+
+**直接执行命令时，默认范围与向导不同。** 单独使用 `--copy` 默认复制最新 10 条。省略 `--copy` 会执行移动，未加筛选时会移动**全部符合条件的会话**。要复制全部，请在向导中选「复制」和「全部」。`--yes` 跳过确认，迁移时必须明确指定来源和接收账号。
+
+- **复制**会生成新的桌面版和 CLI 会话 ID，复制 JSONL 对话文件及同名关联目录，保留源记录。两个会话仍共用项目文件和外部路径。工具根据来源标记，或本地清单与目标记录的匹配结果跳过已有副本。后续聊天不会自动同步。
+- **移动**保留会话 ID 和原对话文件。工具会备份源侧边栏记录，校验目标后再移除源记录。
+- **筛选**按最后活动时间排序，缺失时使用创建时间。一天按 24 小时计算。按时间或条数筛选时会排除没有时间的记录。先限制条数再跳过已有副本，因此实际复制数可能更少。
+
+### 常见问题与恢复
+
+- **看不到副本**。先完全退出再重开桌面版，核对接收账号、组织、项目分组、归档状态和筛选条件。账号标签来自本地缓存，可能过期。建议核实后再决定是否重复操作。
+- **找不到目录**。工具会检查 Windows 的 Claude-Data、MSIX、Roaming 路径和 macOS 的 Application Support。可用 `--root "路径"` 指定实际的 `claude-code-sessions` 目录，用 `--projects "路径"` 指定对话目录，默认是 `~/.claude/projects`。
+- **记录被跳过**。本地记录需对应唯一的 JSONL 文件。工具会跳过识别出的任务、分支、SSH 会话、文件名或 ID 冲突、对话文件缺失及不支持的格式。无法解析的目标记录仅按文件名检查冲突。
+- **操作中断**。每批逐条执行，可能已完成一部分。完全退出 Claude 后运行 `claude-tg --zh undo` 撤销最近一批，遇到记录变更时会停止。撤销复制只移除未变化的侧边栏记录，保留副本对话文件。若异常退出后残留空的 `.claude-tg/lock` 目录，先确认没有迁移进程再移除。若目标写入后尚未来得及创建 `.placed` 标记，需人工核对。
+- **隐私与兼容性**。会话根目录中的 `.claude-tg` 备份包含私密信息，请妥善保管。工具在本机运行，不迁移云端历史或定时任务。项目独立于 Anthropic，依赖桌面版内部文件格式。
+
+---
+
+Inspired by / 参考 [Vitaliy Hayda’s claude-transplant](https://github.com/vitaliyhayda/claude-transplant) · [MIT License](LICENSE)
