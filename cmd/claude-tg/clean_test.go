@@ -52,8 +52,11 @@ func TestCleanTransfer(t *testing.T) {
 		}
 		data, e := read(r, dst+"/"+all[1].Files[0])
 		must(t, e)
-		var record struct{ CliSessionID, Title string }
+		var record struct{ CliSessionID, Title, PermissionMode string }
 		must(t, json.Unmarshal(data, &record))
+		if copying && record.PermissionMode != "auto" || !copying && record.PermissionMode != "" {
+			t.Fatal("unexpected permission mode", record.PermissionMode)
+		}
 		if strings.Contains(string(data), "SECRET") || record.Title != "keep title" || record.CliSessionID == c {
 			t.Fatal("invalid metadata")
 		}

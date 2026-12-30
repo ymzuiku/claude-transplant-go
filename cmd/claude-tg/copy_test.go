@@ -73,10 +73,10 @@ func TestIndependentCopy(t *testing.T) {
 	file := dst + "/" + all[1].Files[0]
 	data, e := read(r, file)
 	must(t, e)
-	var record struct{ CliSessionID, SessionID string }
+	var record struct{ CliSessionID, SessionID, PermissionMode string }
 	must(t, json.Unmarshal(data, &record))
 	n := record.CliSessionID
-	if n == c || !id.MatchString(n) || record.SessionID+".json" != all[1].Files[0] {
+	if record.PermissionMode != "auto" || n == c || !id.MatchString(n) || record.SessionID+".json" != all[1].Files[0] {
 		t.Fatal(record)
 	}
 	for _, f := range []string{project + n + ".jsonl", project + n + "/subagents/test.jsonl"} {

@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.6.0"
+const version = "1.6.1"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)

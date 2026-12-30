@@ -86,6 +86,8 @@ claude-tg --from 1 --to 4 --replace --limit 40
 
 Only copies matching a local receipt, both accounts and the destination session IDs can be overwritten. Ambiguous copies are skipped. Before any replacement, the CLI backs up the entire selected set of previous copies (sidebar records, transcripts and companion folders) under `.claude-tg/<batch>/previous` and verifies the backups. Allow enough free space. A backup error stops the batch before placement. Destination-only messages are not merged. New copies use fresh IDs and old transcript files stay on disk. `claude-tg undo` restores the prior sidebar entries and removes unchanged new entries. Close Claude first.
 
+New and replacement copies request **Auto** permission mode in Desktop. This does not change existing sessions, move behavior or global settings. Desktop can fall back to Manual if Auto is unavailable. [Claude Code permission modes](https://code.claude.com/docs/en/permission-modes)
+
 ### History format
 
 **Clean is the default for both copy and move**, including the guide. By default it keeps the **last 3 turns per session**. One turn is a user message and the assistant text that follows. Use `--turns 5` to change the count. Each session has a 48,000 UTF-8 byte text budget. Earlier turns are dropped first. If the latest turn alone exceeds the budget, only the first and last messages are kept and may be shortened. This is a local size limit, not a model token count. Clean mode creates new Desktop and CLI IDs and rebuilds a text-only conversation. It retains ordinary user and assistant text, the title and project location. It excludes thinking and signatures, tools and results, attachments, companion folders and remote bridge events. A text-only transcript can still contain sensitive content. Review it before sharing. If no usable text remains the transfer stops without removing that source record.
@@ -185,6 +187,8 @@ claude-tg --zh --from 1 --to 4 --replace --limit 40
 `--replace` 默认使用 clean 复制，可加 `--keep-think` 保留完整历史。如需移动并覆盖，请使用交互向导。命令行不指定范围时选最新 10 条，向导仍默认最近 2 天。请核对预览中的新增和覆盖数量。`--limit 40` 按当前来源账号的活动时间选最新 40 条，不锁定某个历史批次。
 
 只有本机复制清单、来源和接收账号、目标会话 ID 都能对应的旧副本才会被覆盖，无法核实的副本会跳过。程序先把本批待覆盖的旧记录、对话文件和关联目录全部备份到 `.claude-tg/<批次>/previous` 并校验，再开始写入。请预留备份空间。备份失败会停止本批操作。目标端新增消息不会合并进新副本。新副本使用独立 ID，旧对话文件仍留在本机。退出 Claude 后可用 `claude-tg --zh undo` 恢复旧侧边栏记录，并移除未变化的新记录。
+
+新建或覆盖生成的副本默认请求 **Auto** 权限模式。不会批量改写已有会话，也不改变移动行为或全局设置。如果 Auto 不可用，客户端可能回退到 Manual。详见 [Claude Code 权限模式](https://code.claude.com/docs/en/permission-modes)。
 
 ### 历史记录格式
 

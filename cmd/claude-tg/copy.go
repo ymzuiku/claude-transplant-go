@@ -21,7 +21,7 @@ func uuid4() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", v[:4], v[4:6], v[6:8], v[8:10], v[10:])
 }
 
-func cloneRecord(data []byte, x entry) ([]byte, error) {
+func (p plan) cloneRecord(data []byte, x entry) ([]byte, error) {
 	out, _, reason := convert(data, x.Name)
 	if reason != "" {
 		return nil, errors.New(reason)
@@ -32,6 +32,11 @@ func cloneRecord(data []byte, x entry) ([]byte, error) {
 	}
 	if x.Clean {
 		m = cleanFields(m)
+	}
+	// Desktop can fall back to Manual when the mode is missing. Set the
+	// requested default on new copies only, after the clean allowlist.
+	if p.Copy {
+		m["permissionMode"] = json.RawMessage(`"auto"`)
 	}
 	for k, v := range map[string]string{"sessionId": strings.TrimSuffix(x.Target, ".json"), "cliSessionId": x.NewCLI, "claudeTgSourceId": x.CLI} {
 		m[k], _ = json.Marshal(v)
@@ -185,7 +190,7 @@ func prepareCopies(r *os.Root, p *plan) error {
 		if hash(b) != x.Before {
 			return errors.New(tr("Source record changed", "源记录已变化"))
 		}
-		out, e := cloneRecord(b, *x)
+		out, e := p.cloneRecord(b, *x)
 		if e != nil {
 			return e
 		}
@@ -228,7 +233,7 @@ func placeCopy(r *os.Root, p plan, x entry, b []byte, backup string) error {
 	if hash(b) != x.Before {
 		return errors.New(tr("Source record changed", "源记录已变化"))
 	}
-	out, e := cloneRecord(b, x)
+	out, e := p.cloneRecord(b, x)
 	if e != nil {
 		return e
 	}
