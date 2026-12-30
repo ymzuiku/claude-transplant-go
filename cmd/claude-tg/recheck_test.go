@@ -32,7 +32,7 @@ func TestPreviewChanges(t *testing.T) {
 				return []byte(fmt.Sprintf(`{"sessionId":"local_%s","cliSessionId":"%s","title":"%s","lastActivityAt":1798251029764}`, a, cli, title))
 			}
 			must(t, r.WriteFile(src+"/"+name, record("before"), 0600))
-			must(t, r.WriteFile("projects/demo/"+cli+".jsonl", []byte("{}"), 0600))
+			must(t, r.WriteFile("projects/demo/"+cli+".jsonl", []byte(`{"type":"user","message":{"role":"user","content":"hello"}}`), 0600))
 			all, e := accounts(root)
 			must(t, e)
 			spec := selection{Copy: true, Limit: 5}
@@ -43,7 +43,7 @@ func TestPreviewChanges(t *testing.T) {
 			}
 			switch mode {
 			case "stats":
-				must(t, r.WriteFile(src+"/local_"+uuid4()+".json", []byte("{}"), 0600))
+				must(t, r.WriteFile(src+"/local_"+uuid4()+".json", []byte(`{"type":"user","message":{"role":"user","content":"hello"}}`), 0600))
 			case "gone":
 				must(t, r.Remove(src+"/"+name))
 			default:

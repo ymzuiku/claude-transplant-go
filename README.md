@@ -67,8 +67,16 @@ claude-tg --from 1 --to 4 --copy --days 2
 
 **Direct commands have different defaults.** With no range, `--copy` selects the latest 10. Omitting `--copy` moves records, and a move without filters selects **all eligible sessions**. Use the guide to copy all. `--yes` skips confirmation and requires both endpoints for transfers.
 
-- **Copy** creates new Desktop and CLI IDs, copies the JSONL transcript and its companion folder, and keeps the original. Project files and external paths are still shared. Repeated copies skip matches found by source markers or local receipts plus a matching destination record. Later edits do not sync.
-- **Move** keeps the original IDs and transcript. It backs up the source sidebar record and removes it after verifying the destination.
+### History format
+
+**Clean is the default for both copy and move**, including the guide. By default it keeps the **last 3 turns per session**. One turn is a user message and the assistant text that follows. Use `--turns 5` to change the count. Each session has a 48,000 UTF-8 byte text budget. Earlier turns are dropped first. If the latest turn alone exceeds the budget, only the first and last messages are kept and may be shortened. This is a local size limit, not a model token count. Clean mode creates new Desktop and CLI IDs and rebuilds a text-only conversation. It retains ordinary user and assistant text, the title and project location. It excludes thinking and signatures, tools and results, attachments, companion folders and remote bridge events. A text-only transcript can still contain sensitive content. Review it before sharing. If no usable text remains the transfer stops without removing that source record.
+
+- **Copy** keeps the original. Repeating the transfer skips existing copies identified by source markers or local receipts and destination records. Later edits do not sync. Changing modes does not replace earlier copies.
+- **Move** removes the source sidebar entry after verification. The original record is backed up and the original transcript remains on disk. Use `undo` to restore the entry.
+- **Keep thinking** with `claude-tg --keep-think` in the guide or `claude-tg --from 1 --to 4 --copy --keep-think --dry-run` for a preview. This keeps the full history format without the clean turn and byte limits. Copies retain thinking blocks and companion files and clear bridge routing. Moves reuse the original transcript and IDs. Project files and external paths remain shared in both modes.
+
+Retaining thinking does not grant access to another organization's reasoning. Claude may reject or ignore it. Neither mode guarantees that Desktop will display a session or that Remote Control will show earlier messages. See [Anthropic's preserved thinking documentation](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking).
+
 - **Filters** use last activity, falling back to creation time. One day means 24 hours. Records without dates are excluded from time and count filters. Duplicate copies are skipped after applying the limit, so the result can be smaller than requested.
 
 ### Recovery
@@ -140,8 +148,16 @@ claude-tg --zh --from 1 --to 4 --copy --days 2
 
 **直接执行命令时，默认范围与向导不同。** 单独使用 `--copy` 默认复制最新 10 条。省略 `--copy` 会执行移动，未加筛选时会移动**全部符合条件的会话**。要复制全部，请在向导中选「复制」和「全部」。`--yes` 跳过确认，迁移时必须明确指定来源和接收账号。
 
-- **复制**会生成新的桌面版和 CLI 会话 ID，复制 JSONL 对话文件及同名关联目录，保留源记录。两个会话仍共用项目文件和外部路径。工具根据来源标记，或本地清单与目标记录的匹配结果跳过已有副本。后续聊天不会自动同步。
-- **移动**保留会话 ID 和原对话文件。工具会备份源侧边栏记录，校验目标后再移除源记录。
+### 历史记录格式
+
+**复制和移动默认都使用 clean 模式**，向导与直接命令一致。默认每条会话仅保留**最近 3 轮**。一轮包括一条用户提问及后续助手文字。可用 `--turns 5` 改成 5 轮。每条会话正文最多 48,000 个 UTF-8 字节，优先舍弃较早的整轮。最后一轮单独超限时，仅保留首尾消息并按需截短。字节数与模型 token 数不同。工具生成新的桌面版和 CLI 会话 ID，用普通用户消息和助手回复中的文字重建对话，保留标题与项目位置。推理块、签名、工具调用和结果、附件、关联目录和远程连接事件不会进入新会话。普通文字可能包含敏感信息，跨账号分享前请核对。若没有可用文字，工具会停止并保留该条源记录。
+
+- **复制**保留原会话。工具根据来源标记或本机清单与目标记录的匹配结果去重，后续消息不会自动同步。切换模式不会替换之前的副本。
+- **移动**在校验成功后移除来源账号的侧边栏记录。工具会备份原记录，原始对话文件仍在本机，可通过 `undo` 恢复原入口。
+- **保留推理块**可运行 `claude-tg --zh --keep-think` 进入向导，或运行 `claude-tg --zh --from 1 --to 4 --copy --keep-think --dry-run` 预览。此模式沿用完整历史格式，不受 clean 轮数与字节限制，复制时保留推理块与关联文件，清除远程连接信息。移动时沿用原对话文件和 ID。两种模式都共用项目文件和外部路径。
+
+保留推理块不代表另一组织有权复用它们。Claude 可能忽略这些内容或拒绝请求。两种模式都无法保证桌面版一定显示会话或 Remote Control 同步旧消息。详见 [Anthropic 的推理保留说明](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking)。
+
 - **筛选**按最后活动时间排序，缺失时使用创建时间。一天按 24 小时计算。按时间或条数筛选时会排除没有时间的记录。先限制条数再跳过已有副本，因此实际复制数可能更少。
 
 ### 常见问题与恢复

@@ -9,10 +9,19 @@ import (
 	"time"
 )
 
+func (s selection) turnLimit() int {
+	if s.Turns <= 0 {
+		return defaultTurns
+	}
+	return s.Turns
+}
+
 type selection struct {
-	Copy  bool
-	Since int64
-	Limit int
+	Turns     int
+	KeepThink bool
+	Copy      bool
+	Since     int64
+	Limit     int
 }
 
 func options(copyMode bool, days, limit int, now time.Time) (selection, error) {
@@ -51,14 +60,14 @@ func activity(b []byte) int64 {
 }
 
 func (s selection) filter(p *plan, copied map[string]bool) {
-	if !s.Copy && s.Since == 0 && s.Limit == 0 {
+	if !s.Copy && s.KeepThink && s.Since == 0 && s.Limit == 0 {
 		return
 	}
 	sort.SliceStable(p.Items, func(i, j int) bool { return p.Items[i].Active > p.Items[j].Active })
 	kept := p.Items[:0]
 	selected := 0
 	for i, x := range p.Items {
-		if x.Active > 0 && (!s.Copy || !copied[x.CLI]) {
+		if x.Active > 0 && ((!s.Copy && s.KeepThink) || !copied[x.CLI]) {
 			if p.latest == 0 {
 				p.latest = x.Active
 			}
@@ -71,7 +80,7 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 			continue
 		}
 		selected++
-		if s.Copy && copied[x.CLI] {
+		if (s.Copy || !s.KeepThink) && copied[x.CLI] {
 			p.Skips[tr("already copied", "目标已有副本")]++
 			continue
 		}
@@ -81,6 +90,7 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 }
 
 func (s selection) describe(p plan) {
+	s.describeMode()
 	if s.Since != 0 {
 		fmt.Printf(tr("Active since %s\n", "活动时间从 %s 起\n"), time.UnixMilli(s.Since).Format("2006-01-02 15:04 MST"))
 	}

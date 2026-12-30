@@ -44,7 +44,7 @@ func TestTransfer(t *testing.T) {
 			}
 			all, e := accounts(root)
 			must(t, e)
-			p, e := preview(r, all[0], all[1], filepath.Join(root, "projects"))
+			p, e := selectPlan(r, all[0], all[1], filepath.Join(root, "projects"), selection{KeepThink: true})
 			must(t, e)
 			must(t, check(r, src, hash([]byte(raw))))
 			if mode == "missing" || mode == "duplicate" || mode == "task" {

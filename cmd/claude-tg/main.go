@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.3.3"
+const version = "1.4.0"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -119,10 +119,13 @@ func pick(all []account, s string) (account, error) {
 }
 
 type entry struct {
+	Turns                                             int
+	Clean                                             bool
 	Name, Before, After, CLI, Project, NewCLI, Target string
 	Active                                            int64
 }
 type plan struct {
+	Clean      bool
 	Copy       bool
 	Pool       string
 	Excluded   int
@@ -168,7 +171,7 @@ func preview(r *os.Root, a, b account, pool string) (plan, error) {
 	return selectPlan(r, a, b, pool, selection{})
 }
 func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, error) {
-	p := plan{Copy: spec.Copy, Pool: pool, From: a.Key, To: b.Key, Skips: map[string]int{}}
+	p := plan{Clean: !spec.KeepThink, Copy: spec.Copy, Pool: pool, From: a.Key, To: b.Key, Skips: map[string]int{}}
 	if a.Key == b.Key {
 		return p, errors.New(tr("Source and destination must differ", "源和目标相同"))
 	}
@@ -210,7 +213,7 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 		seen[v.CliSessionID] = true
 		copied[v.ClaudeTgSourceID] = true
 	}
-	if spec.Copy {
+	if spec.Copy || p.Clean {
 		if e := receiptCopies(r, b.Key, seen, copied); e != nil {
 			return p, e
 		}
@@ -230,7 +233,7 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 			p.Skips[tr("missing or ambiguous transcript", "本地对话文件缺失或不唯一")]++
 		default:
 			seen[s] = true
-			p.Items = append(p.Items, entry{Name: name, Before: hash(data), After: hash(out), CLI: s, Project: locations[s], Active: activity(data)})
+			p.Items = append(p.Items, entry{Turns: spec.turnLimit(), Clean: p.Clean, Name: name, Before: hash(data), After: hash(out), CLI: s, Project: locations[s], Active: activity(data)})
 		}
 	}
 	spec.filter(&p, copied)
@@ -270,7 +273,7 @@ func check(r *os.Root, path, want string) error {
 func apply(r *os.Root, p plan) (err error) {
 	progress := consoleProgress(p)
 	defer func() { progress.finish(err == nil && progress.count == progress.total) }()
-	if p.Copy {
+	if p.Copy || p.Clean {
 		if e := prepareCopies(r, &p); e != nil {
 			return e
 		}
@@ -289,9 +292,25 @@ func apply(r *os.Root, p plan) (err error) {
 		if e != nil {
 			return e
 		}
-		if p.Copy {
+		if p.Copy || p.Clean {
+			if !p.Copy {
+				if e = publish(r, backup, b); e != nil {
+					return e
+				}
+			}
 			if e = placeCopy(r, p, x, b, backup); e != nil {
 				return e
+			}
+			if !p.Copy {
+				if e = check(r, p.To+"/"+x.Target, x.After); e != nil {
+					return e
+				}
+				if e = check(r, src, x.Before); e != nil {
+					return e
+				}
+				if e = r.Remove(src); e != nil {
+					return e
+				}
 			}
 			progress.advance()
 			continue
@@ -372,6 +391,12 @@ func undo(r *os.Root) error {
 			}
 			continue
 		}
+		if p.Clean {
+			if !strings.HasSuffix(x.Target, ".json") || !local.MatchString(strings.TrimSuffix(x.Target, ".json")) || strings.EqualFold(x.Name, x.Target) {
+				return errors.New(tr("Invalid clean destination", "清理模式目标无效"))
+			}
+			dst = p.To + "/" + x.Target
+		}
 		if _, e = r.Stat(backup + ".placed"); errors.Is(e, os.ErrNotExist) {
 			continue
 		} else if e != nil {
@@ -432,6 +457,9 @@ func run() error {
 	pool := fs.String("projects", filepath.Join(home, ".claude", "projects"), tr("Projects folder", "本地对话目录"))
 	from := fs.String("from", "", tr("Source ID", "源编号或 UUID"))
 	to := fs.String("to", "", tr("Destination ID", "目标编号或 UUID"))
+	turns := fs.Int("turns", defaultTurns, tr("Recent turns per clean session", "每条会话保留的最近轮数"))
+	keep := fs.Bool("keep-think", false, tr("Preserve original thinking blocks", "保留原推理块"))
+	cleanMode := fs.Bool("clean", false, tr("Text only (default)", "仅对话文字（默认）"))
 	copyMode := fs.Bool("copy", false, tr("Keep originals", "独立复制，保留源记录。未指定范围时最多复制最新 10 条"))
 	days := fs.Int("days", 0, tr("Activity in the last N days", "仅选择过去 N × 24 小时内活动的会话"))
 	limit := fs.Int("limit", 0, tr("Latest N sessions", "仅选择最新 N 条会话"))
@@ -457,7 +485,7 @@ func run() error {
 	if implicit && fs.NArg() == 0 {
 		wizard = true
 		fs.Visit(func(f *flag.Flag) {
-			if f.Name != "root" && f.Name != "projects" && f.Name != "all" {
+			if f.Name != "root" && f.Name != "projects" && f.Name != "all" && f.Name != "turns" && f.Name != "keep-think" && f.Name != "clean" {
 				wizard = false
 			}
 		})
@@ -473,16 +501,27 @@ func run() error {
 		return errors.New(tr("Invalid arguments. See claude-tg --help", "参数无效，请查看 claude-tg --help"))
 	}
 
-	invalid := false
+	if *turns < 1 {
+		return errors.New(tr("--turns requires a positive integer", "--turns 需要正整数"))
+	}
+	invalid := *keep && *cleanMode
+	if invalid {
+		return errors.New(tr("Choose either --clean or --keep-think", "--clean 与 --keep-think 不能同时使用"))
+	}
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "days" && *days <= 0 || f.Name == "limit" && *limit <= 0 || cmd != "move" && (f.Name == "copy" || f.Name == "days" || f.Name == "limit") {
+		if f.Name == "turns" && (*keep || cmd != "move") {
+			invalid = true
+		}
+		if f.Name == "days" && *days <= 0 || f.Name == "limit" && *limit <= 0 || cmd != "move" && (f.Name == "keep-think" || f.Name == "clean" || f.Name == "copy" || f.Name == "days" || f.Name == "limit") {
 			invalid = true
 		}
 	})
 	if invalid {
-		return errors.New(tr("Use --copy and filters only for transfers. --days and --limit require positive integers", "复制和筛选仅适用于迁移，--days 和 --limit 需要正整数"))
+		return errors.New(tr("Use --turns only with clean transfers. Use positive --days and --limit for transfers only.", "--turns 仅用于 clean 迁移，--days 和 --limit 仅用于迁移并需要正整数"))
 	}
 	spec, err := options(*copyMode, *days, *limit, time.Now())
+	spec.KeepThink = *keep
+	spec.Turns = *turns
 	if err != nil {
 		return err
 	}
@@ -533,7 +572,7 @@ func run() error {
 			return nil
 		}
 		if wizard {
-			p, spec, e = guide(r, all, people, *pool, *details)
+			p, spec, e = guide(r, all, people, *pool, *details, *keep, *turns)
 			if errors.Is(e, cancelled) {
 				fmt.Println(tr("Cancelled.", "已取消"))
 				return nil

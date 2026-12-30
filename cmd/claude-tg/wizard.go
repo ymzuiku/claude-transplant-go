@@ -32,6 +32,9 @@ func usage() {
 Transfer options
   --from ID --to ID           Account numbers or UUIDs
   --copy                      Copy with independent IDs (latest 10 if no filter)
+  --clean                     Text only, with new session IDs (default)
+  --turns N                   Last N turns per clean session (default 3, 48,000 text bytes max)
+  --keep-think                Preserve thinking and original history format
   --days N                    Last N × 24 hours of activity
   --limit N                   Latest N eligible sessions, optionally within --days
   --dry-run                   Preview only
@@ -58,6 +61,9 @@ The guide defaults to copying the last 2 days. A direct move without filters mov
 迁移选项
   --from 编号 --to 编号       来源和接收账号，可用 UUID
   --copy                      独立复制，命令行未指定范围时默认最新 10 条
+  --clean                     仅迁移对话文字，生成新会话 ID（默认）
+  --turns N                   clean 每条会话最近 N 轮（默认 3，正文最多 48,000 字节）
+  --keep-think                保留推理块和原历史格式
   --days N                    过去 N × 24 小时内有活动的会话
   --limit N                   最新 N 条，可与 --days 组合
   --dry-run                   仅预览
@@ -137,7 +143,7 @@ func chooseScope(copyMode bool, now time.Time) (selection, error) {
 	}
 }
 
-func guide(r *os.Root, all []account, people identities, pool string, details bool) (plan, selection, error) {
+func guide(r *os.Root, all []account, people identities, pool string, details bool, keep bool, turns int) (plan, selection, error) {
 	var p plan
 	var spec selection
 	visible, nonempty := 0, 0
@@ -203,6 +209,8 @@ restart:
 					return p, spec, e
 				}
 			}
+			spec.KeepThink = keep
+			spec.Turns = turns
 			p, e = selectPlan(r, a, b, pool, spec)
 			if e != nil {
 				return p, spec, e

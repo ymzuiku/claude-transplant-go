@@ -56,7 +56,7 @@ func TestIndependentCopy(t *testing.T) {
 	previewCopy := func() plan {
 		all, e := accounts(root)
 		must(t, e)
-		p, e := selectPlan(r, all[0], all[1], filepath.Join(root, "projects"), selection{Copy: true, Limit: 1})
+		p, e := selectPlan(r, all[0], all[1], filepath.Join(root, "projects"), selection{Copy: true, Limit: 1, KeepThink: true})
 		must(t, e)
 		return p
 	}

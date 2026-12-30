@@ -30,6 +30,9 @@ func cloneRecord(data []byte, x entry) ([]byte, error) {
 	if e := json.Unmarshal(out, &m); e != nil {
 		return nil, e
 	}
+	if x.Clean {
+		m = cleanFields(m)
+	}
 	for k, v := range map[string]string{"sessionId": strings.TrimSuffix(x.Target, ".json"), "cliSessionId": x.NewCLI, "claudeTgSourceId": x.CLI} {
 		m[k], _ = json.Marshal(v)
 	}
@@ -108,7 +111,12 @@ func copyProject(pool string, x entry) error {
 	if e != nil {
 		return e
 	}
-	transformed, e := cloneLog(log, x)
+	var transformed []byte
+	if x.Clean {
+		transformed, e = cleanTranscript(log, x)
+	} else {
+		transformed, e = cloneLog(log, x)
+	}
 	if e != nil {
 		return e
 	}
@@ -123,7 +131,7 @@ func copyProject(pool string, x entry) error {
 	if e != nil && !errors.Is(e, os.ErrNotExist) {
 		return e
 	}
-	if side {
+	if side && !x.Clean {
 		e = fs.WalkDir(r.FS(), x.CLI, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -154,7 +162,7 @@ func copyProject(pool string, x entry) error {
 	if e = check(r, x.CLI+".jsonl", hash(log)); e != nil {
 		return e
 	}
-	if side {
+	if side && !x.Clean {
 		if e = r.Rename(tmp+"/files", x.NewCLI); e != nil {
 			return e
 		}
@@ -224,8 +232,10 @@ func placeCopy(r *os.Root, p plan, x entry, b []byte, backup string) error {
 	if e = absent(r, dst); e != nil {
 		return e
 	}
-	if e = publish(r, backup, out); e != nil {
-		return e
+	if p.Copy {
+		if e = publish(r, backup, out); e != nil {
+			return e
+		}
 	}
 	if e = copyProject(filepath.Clean(p.Pool), x); e != nil {
 		return e
@@ -275,7 +285,7 @@ func receiptCopies(r *os.Root, destination string, seen, copied map[string]bool)
 		if json.Unmarshal(data, &prior) != nil {
 			return errors.New(tr("Invalid backup manifest", "备份清单无效"))
 		}
-		if !prior.Copy || prior.To != destination {
+		if (!prior.Copy && !prior.Clean) || prior.To != destination {
 			continue
 		}
 		for _, x := range prior.Items {
