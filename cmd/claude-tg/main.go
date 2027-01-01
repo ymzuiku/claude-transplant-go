@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.6.1"
+const version = "1.7.0"
 const uuid = `(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
 var id = regexp.MustCompile(uuid)
@@ -119,6 +119,8 @@ func pick(all []account, s string) (account, error) {
 }
 
 type entry struct {
+	Archived                                          bool
+	Label, Folder                                     string `json:"-"`
 	Old                                               previous
 	Turns                                             int
 	Clean                                             bool
@@ -206,7 +208,10 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 		if e != nil {
 			return p, e
 		}
-		var v struct{ CliSessionID, ClaudeTgSourceID string }
+		var v struct {
+			CliSessionID, ClaudeTgSourceID string
+			IsArchived                     bool
+		}
 		if json.Unmarshal(data, &v) != nil {
 			seen[name] = true
 			p.Unreadable++
@@ -217,7 +222,7 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 		if spec.Replace {
 			idx.counts[v.CliSessionID]++
 			idx.markers[name] = v.ClaudeTgSourceID
-			if _, _, reason := convert(data, name); reason == "" {
+			if _, _, reason := convert(data, name); reason == "" && (!v.IsArchived || spec.IncludeArchived) {
 				idx.live[name] = previous{Name: name, CLI: v.CliSessionID, Hash: hash(data)}
 			}
 		}
@@ -231,6 +236,18 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 		if e != nil {
 			return p, e
 		}
+		var meta struct {
+			Title, Cwd string
+			IsArchived bool
+		}
+		if json.Unmarshal(data, &meta) != nil {
+			p.Skips[tr("unsupported record format", "记录格式不支持")]++
+			continue
+		}
+		if meta.IsArchived && !spec.IncludeArchived {
+			p.Skips[tr("archived", "已归档")]++
+			continue
+		}
 		out, s, reason := convert(data, name)
 		switch {
 		case reason != "":
@@ -241,13 +258,16 @@ func selectPlan(r *os.Root, a, b account, pool string, spec selection) (plan, er
 			p.Skips[tr("missing or ambiguous transcript", "本地对话文件缺失或不唯一")]++
 		default:
 			seen[s] = true
-			p.Items = append(p.Items, entry{Turns: spec.turnLimit(), Clean: p.Clean, Name: name, Before: hash(data), After: hash(out), CLI: s, Project: locations[s], Active: activity(data)})
+			p.Items = append(p.Items, entry{Archived: meta.IsArchived, Label: clean(meta.Title), Folder: clean(meta.Cwd), Turns: spec.turnLimit(), Clean: p.Clean, Name: name, Before: hash(data), After: hash(out), CLI: s, Project: locations[s], Active: activity(data)})
 		}
 	}
 	if spec.Replace {
 		idx.matchCopies(&p, copied, logs, locations)
 	}
 	spec.filter(&p, copied)
+	if spec.Selected != nil {
+		p.Items = selectedItems(p.Items, spec.Selected)
+	}
 	return p, nil
 }
 
@@ -506,6 +526,7 @@ func run() error {
 	limit := fs.Int("limit", 0, tr("Latest N sessions", "仅选择最新 N 条会话"))
 	dry := fs.Bool("dry-run", false, tr("Preview only", "只预览"))
 	yes := fs.Bool("yes", false, tr("Skip confirmation", "确认已完全退出 Claude Desktop 和 CLI，执行迁移或撤销"))
+	includeArchived := fs.Bool("include-archived", false, tr("Include archived sessions", "包含已归档的会话"))
 	details := fs.Bool("all", false, tr("Show details", "显示空目录、完整 UUID 和数据路径"))
 	ver := fs.Bool("version", false, tr("Show version", "显示版本"))
 	fs.Usage = usage
@@ -526,7 +547,7 @@ func run() error {
 	if implicit && fs.NArg() == 0 {
 		wizard = true
 		fs.Visit(func(f *flag.Flag) {
-			if f.Name != "root" && f.Name != "projects" && f.Name != "all" && f.Name != "turns" && f.Name != "keep-think" && f.Name != "clean" {
+			if f.Name != "include-archived" && f.Name != "root" && f.Name != "projects" && f.Name != "all" && f.Name != "turns" && f.Name != "keep-think" && f.Name != "clean" {
 				wizard = false
 			}
 		})
@@ -570,6 +591,7 @@ func run() error {
 	}
 	spec.KeepThink = *keep
 	spec.Turns = *turns
+	spec.IncludeArchived = *includeArchived
 	if err != nil {
 		return err
 	}
@@ -626,7 +648,7 @@ func run() error {
 			if interactive() {
 				launch = terminalGuide
 			}
-			p, spec, e = launch(r, all, people, *pool, *details, *keep, *turns)
+			p, spec, e = launch(r, all, people, *pool, *details, *keep, *turns, *includeArchived)
 			if errors.Is(e, cancelled) {
 				fmt.Println(tr("Cancelled.", "已取消"))
 				return nil

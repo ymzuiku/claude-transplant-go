@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -39,6 +38,9 @@ type reviewData struct {
 	err   error
 }
 type screen struct {
+	include                               bool
+	picker                                *sessionPicker
+	picking                               bool
 	root                                  *os.Root
 	all                                   []account
 	people                                identities
@@ -102,6 +104,8 @@ func (m *screen) rangeName() string {
 	switch m.pos[rangeStep] {
 	case 0:
 		return fmt.Sprintf(tr("Last %d days", "最近 %d 天"), m.days)
+	case 3:
+		return tr("Manual selection", "手动多选")
 	case 1:
 		return fmt.Sprintf(tr("Latest %d sessions", "最新 %d 条"), m.limit)
 	}
@@ -123,12 +127,16 @@ func (m *screen) menu() (string, []option) {
 			{tr("Skip existing copies", "跳过已有会话"), tr("Keep both sides unchanged for duplicates", "两边已有的会话保持原样"), 0},
 			{tr("Back up and overwrite", "备份后覆盖"), tr("Verified copies only · destination edits are not merged", "仅覆盖核实过的副本 · 目标端新增内容不合并"), 1}}
 	case rangeStep:
-		return tr("Choose sessions by last activity", "按最后活动时间选择范围"), []option{
+		return tr("Choose sessions", "选择会话范围"), []option{
 			{fmt.Sprintf(tr("Last  ‹ %d ›  days", "最近  ‹ %d ›  天"), m.days), tr("Rolling 24-hour periods", "每一天按过去 24 小时计算"), 0},
 			{fmt.Sprintf(tr("Latest  ‹ %d ›  sessions", "最新  ‹ %d ›  条"), m.limit), tr("Most recent eligible sessions first", "从最近活跃的会话开始"), 1},
-			{tr("All eligible sessions", "全部符合条件的会话"), tr("No time or count limit", "不限时间和条数"), 2}}
+			{tr("All eligible sessions", "全部符合条件的会话"), tr("No time or count limit", "不限时间和条数"), 2},
+			{tr("Select sessions manually", "手动多选"), tr("Search and select individual sessions", "搜索标题或项目，逐条勾选"), 3}}
 	}
 	opts := []option{{tr("Change range", "重新选择范围"), "", 0}}
+	if m.spec.Manual && m.picker != nil {
+		opts[0].label = tr("Edit selection", "修改勾选")
+	}
 	if len(m.review.p.Items) > 0 {
 		label := fmt.Sprintf(tr("Start copying %d sessions", "开始复制 %d 条"), len(m.review.p.Items))
 		if !m.spec.Copy {
@@ -151,7 +159,8 @@ func (m *screen) scan() tea.Cmd {
 	m.offset = 0
 	m.pos[reviewStep] = 0
 	m.review = reviewData{}
-	s := selection{Copy: m.pos[actionStep] != 2, KeepThink: m.pos[actionStep] == 1 || m.pos[actionStep] == 2 && m.keep, Replace: m.pos[duplicateStep] == 1, Turns: m.turns}
+	m.picker = nil
+	s := selection{IncludeArchived: m.include, Manual: m.pos[rangeStep] == 3, Copy: m.pos[actionStep] != 2, KeepThink: m.pos[actionStep] == 1 || m.pos[actionStep] == 2 && m.keep, Replace: m.pos[duplicateStep] == 1, Turns: m.turns}
 	switch m.pos[rangeStep] {
 	case 0:
 		s.Since = time.Now().Add(-time.Duration(m.days) * 24 * time.Hour).UnixMilli()
@@ -167,24 +176,7 @@ func (m *screen) scan() tea.Cmd {
 			return res
 		}
 		for _, x := range p.Items {
-			data, err := read(m.root, p.From+"/"+x.Name)
-			if err != nil {
-				return reviewData{err: err}
-			}
-			var v struct{ Title string }
-			json.Unmarshal(data, &v)
-			title := clean(v.Title)
-			if title == "" {
-				title = tr("Untitled", "无标题")
-			}
-			stamp := "—"
-			if x.Active > 0 {
-				stamp = time.UnixMilli(x.Active).Format("01-02 15:04")
-			}
-			if x.Old.Name != "" {
-				stamp += "  " + tr("overwrite", "覆盖")
-			}
-			res.lines = append(res.lines, stamp+"   "+title)
+			res.lines = append(res.lines, sessionLine(x))
 		}
 		if p.latest > 0 && len(p.Items) == 0 {
 			res.lines = append(res.lines, tr("Latest activity: ", "最近活动：")+time.UnixMilli(p.latest).Format("2006-01-02 15:04"))
@@ -209,11 +201,24 @@ func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reviewData:
 		m.review = v
 		m.loading = false
+		if m.spec.Manual && len(v.p.Items) > 0 && v.err == nil {
+			m.picker = newPicker(v)
+			m.picking = true
+		}
 		if m.quitPending {
 			return m, tea.Quit
 		}
+	case tea.PasteMsg:
+		if m.picking && m.picker.searching {
+			m.picker.appendQuery(v.Content)
+			m.picker.cursor = 0
+			m.picker.filter()
+		}
 	case tea.KeyPressMsg:
 		k := v.String()
+		if m.picking && m.height >= 14 && m.width >= 32 {
+			return m.pickerKey(v)
+		}
 		if k == "ctrl+c" || k == "q" {
 			if m.loading {
 				m.quitPending = true
@@ -232,6 +237,10 @@ func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		i := &m.pos[m.step]
+		if m.step == rangeStep && (k == "space" || k == " ") {
+			m.include = !m.include
+			return m, nil
+		}
 		if m.step == rangeStep && *i < 2 {
 			value := &m.days
 			if *i == 1 {
@@ -269,6 +278,10 @@ func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "esc", "backspace":
 			if m.single || m.step == 0 {
 				return m, tea.Quit
+			}
+			if m.step == reviewStep && m.spec.Manual && m.picker != nil {
+				m.picking = true
+				return m, nil
 			}
 			m.step--
 		case "up", "k":
@@ -308,6 +321,10 @@ func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case reviewStep:
 				switch opts[*i].id {
 				case 0:
+					if m.spec.Manual && m.picker != nil {
+						m.picking = true
+						return m, nil
+					}
 					m.step = rangeStep
 				case 2:
 					m.pos[rangeStep] = 1
@@ -325,6 +342,9 @@ func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *screen) pageSize() int { return min(10, max(1, m.height-17)) }
 func (m *screen) View() tea.View {
+	if m.picking && m.width >= 32 && m.height >= 14 {
+		return m.pickerView()
+	}
 	width := max(10, min(m.width-4, 88))
 	accent := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#28BCA0"))
 	muted := lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
@@ -428,7 +448,14 @@ func (m *screen) View() tea.View {
 	if !compact {
 		line("")
 	}
-	if m.step == rangeStep && !m.single && m.pos[rangeStep] != 2 {
+	if m.step == rangeStep && !m.single {
+		check := "[ ]"
+		if m.include {
+			check = "[✓]"
+		}
+		line(bold.Render(check + tr(" Include archived  ·  Space", " 包含已归档的会话  ·  空格切换")))
+	}
+	if m.step == rangeStep && !m.single && m.pos[rangeStep] < 2 {
 		line(muted.Render(tr("← → adjust   ·   type a number", "← → 调整   ·   也可直接输入数字")))
 	}
 	footer := tr("↑ ↓ select   Enter confirm   Esc back   q quit", "↑ ↓ 选择   Enter 确认   Esc 返回   q 退出")
@@ -454,8 +481,9 @@ func runScreen(m *screen) error {
 	}
 	return nil
 }
-func terminalGuide(r *os.Root, all []account, people identities, pool string, details, keep bool, turns int) (plan, selection, error) {
+func terminalGuide(r *os.Root, all []account, people identities, pool string, details, keep bool, turns int, include bool) (plan, selection, error) {
 	m := newScreen(r, all, people, pool, details, keep, turns)
+	m.include = include
 	opts := m.accountsForStep()
 	if len(opts) == 0 || len(opts) < 2 && !details || len(all) < 2 {
 		return plan{}, selection{}, errors.New(tr("Create sessions in both accounts or use --all.", "请先在两个账号中创建会话，或使用 --all 查看空目录。"))

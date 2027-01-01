@@ -17,12 +17,15 @@ func (s selection) turnLimit() int {
 }
 
 type selection struct {
-	Replace   bool
-	Turns     int
-	KeepThink bool
-	Copy      bool
-	Since     int64
-	Limit     int
+	IncludeArchived bool
+	Selected        map[string]string
+	Manual          bool
+	Replace         bool
+	Turns           int
+	KeepThink       bool
+	Copy            bool
+	Since           int64
+	Limit           int
 }
 
 func options(copyMode bool, days, limit int, now time.Time) (selection, error) {
@@ -90,6 +93,9 @@ func (s selection) filter(p *plan, copied map[string]bool) {
 
 func (s selection) describe(p plan) {
 	s.describeMode()
+	if s.IncludeArchived {
+		fmt.Println(tr("Including archived sessions", "包含已归档会话"))
+	}
 	if !s.Replace {
 		fmt.Println(tr("Existing copies: skip", "已有会话：跳过"))
 	}

@@ -53,7 +53,7 @@ func TestGuide(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			input = bufio.NewScanner(strings.NewReader(tc.keys))
 			chinese = tc.zh
-			p, s, err := guide(r, all, identities{}, filepath.Join(root, "projects"), true, false, defaultTurns)
+			p, s, err := guide(r, all, identities{}, filepath.Join(root, "projects"), true, false, defaultTurns, false)
 			if tc.stop {
 				if err != cancelled {
 					t.Fatal(err)
@@ -80,11 +80,11 @@ func TestGuide(t *testing.T) {
 		must(t, r.WriteFile(file, b, 0600))
 	}
 	input = bufio.NewScanner(strings.NewReader("1\n2\n\n\n\n\n\nYES\n"))
-	if _, _, e := guide(r, all, identities{}, filepath.Join(root, "projects"), true, false, defaultTurns); e != cancelled {
+	if _, _, e := guide(r, all, identities{}, filepath.Join(root, "projects"), true, false, defaultTurns, false); e != cancelled {
 		t.Fatal("empty preview did not exit")
 	}
 	input = bufio.NewScanner(strings.NewReader("1\n2\n\n\n\n\n5\nYES\n"))
-	p, _, e := guide(r, all, identities{}, filepath.Join(root, "projects"), true, false, defaultTurns)
+	p, _, e := guide(r, all, identities{}, filepath.Join(root, "projects"), true, false, defaultTurns, false)
 	must(t, e)
 	if len(p.Items) != 5 {
 		t.Fatal("latest shortcut")

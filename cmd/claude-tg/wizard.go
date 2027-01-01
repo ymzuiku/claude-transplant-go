@@ -36,6 +36,7 @@ Transfer options
   --clean                     Text only, with new session IDs (default)
   --turns N                   Last N turns per clean session (default 3, 48,000 text bytes max)
   --keep-think                Preserve thinking and original history format
+  --include-archived          Include archived sessions (skipped by default)
   --days N                    Last N × 24 hours of activity
   --limit N                   Latest N eligible sessions, optionally within --days
   --dry-run                   Preview only
@@ -67,6 +68,7 @@ The guide defaults to copying the last 2 days. A direct move without filters mov
   --clean                     仅迁移对话文字，生成新会话 ID（默认）
   --turns N                   clean 每条会话最近 N 轮（默认 3，正文最多 48,000 字节）
   --keep-think                保留推理块和原历史格式
+  --include-archived          包含已归档的会话（默认跳过）
   --days N                    过去 N × 24 小时内有活动的会话
   --limit N                   最新 N 条，可与 --days 组合
   --dry-run                   仅预览
@@ -120,16 +122,20 @@ func chooseScope(copyMode bool, now time.Time) (selection, error) {
 3/4  Which sessions?
   1  Recent days (default: 2 days)
   2  All eligible sessions
-  3  Latest N sessions`, `
+  3  Latest N sessions
+  4  Select sessions manually`, `
 3/4  选择会话范围
   1  按天数（默认最近 2 天）
   2  全部符合条件的会话
-  3  最新若干条`))
-	mode, e := number(tr("Range [1] > ", "选择范围 [1] > "), 1, 3)
+  3  最新若干条
+  4  手动多选`))
+	mode, e := number(tr("Range [1] > ", "选择范围 [1] > "), 1, 4)
 	if e != nil {
 		return selection{}, e
 	}
 	switch mode {
+	case 4:
+		return selection{Copy: copyMode, Manual: true}, nil
 	case 1:
 		days, e := number(tr("Days [2] > ", "最近几天 [2] > "), 2, 100000)
 		if e != nil {
@@ -147,7 +153,7 @@ func chooseScope(copyMode bool, now time.Time) (selection, error) {
 	}
 }
 
-func guide(r *os.Root, all []account, people identities, pool string, details bool, keep bool, turns int) (plan, selection, error) {
+func guide(r *os.Root, all []account, people identities, pool string, details bool, keep bool, turns int, include bool) (plan, selection, error) {
 	var p plan
 	var spec selection
 	visible, nonempty := 0, 0
@@ -225,9 +231,17 @@ restart:
 			spec.Replace = conflict == 2
 			spec.KeepThink = action == 2 || action == 3 && keep
 			spec.Turns = turns
+			spec.IncludeArchived = include
 			p, e = selectPlan(r, a, b, pool, spec)
 			if e != nil {
 				return p, spec, e
+			}
+			if spec.Manual && len(p.Items) > 0 {
+				spec.Selected, e = selectNumbers(p.Items)
+				if e != nil {
+					return p, spec, e
+				}
+				p.Items = selectedItems(p.Items, spec.Selected)
 			}
 			fmt.Println(tr("\n4/4  Preview", "\n4/4  确认预览"))
 			fmt.Printf(tr("From [%d] %s\nTo   [%d] %s\n", "来源 [%d] %s\n接收 [%d] %s\n"), src, people.describe(a.Key), dst, people.describe(b.Key))
@@ -287,7 +301,9 @@ restart:
 }
 
 func showPreview(r *os.Root, p plan, spec selection) error {
-	if spec.Since == 0 && spec.Limit == 0 {
+	if spec.Manual {
+		fmt.Println(tr("Manual selection", "手动多选"))
+	} else if spec.Since == 0 && spec.Limit == 0 {
 		fmt.Println(tr("Range: ALL eligible sessions", "范围：全部符合条件的会话"))
 	}
 	spec.describe(p)

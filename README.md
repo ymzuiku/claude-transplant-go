@@ -37,8 +37,14 @@ go install ./cmd/claude-tg
 2. Finish active work and **fully quit Claude Desktop and the CLI** before previewing. On Windows, check the system tray. Closing a window can leave the app running.
 3. Run `claude-tg` for English or `claude-tg --zh` for Chinese. Select the source and destination accounts. The CLI and Desktop account labels can differ.
 4. Use **↑ ↓** to select and **Enter** to continue. Choose plain text, full copy or move, then skip existing copies or back up and overwrite. Choose a range. **← →** or typing digits changes the number of days or sessions. The defaults copy plain text for the last 2 days and skip duplicates. **Esc** goes back, **q** exits.
-5. Review the direction, counts and titles. **← →** pages through the list. The initial choice returns to the range menu. Select the action below it and press Enter to start. With no matches you can adjust the range or preview the latest five when offered. If standard input or output is redirected, the numbered fallback uses `YES` for confirmation.
+5. Review the direction, counts and titles. **← →** pages through the list. The initial choice lets you revise the selection. Select the action below it and press Enter to start. With no matches you can adjust the range or preview the latest five when offered. If standard input or output is redirected, the numbered fallback uses `YES` for confirmation.
 6. Wait for the completed count, percentage and elapsed time. Reopen Desktop in the destination account. Completion confirms local file operations. Check the project and archive filters in Desktop to verify visibility.
+
+### Select individual sessions
+
+Choose **Select sessions manually** in the range menu to browse all eligible sessions, regardless of age. Use **↑ ↓** to move, **← →** to page and **Space** to toggle a session. Press **/** to search titles or project paths and **Enter** to finish searching. **Esc** clears filters. Your selections survive searches and page changes. **Tab** toggles selected sessions only. Press **Enter** to preview all selections, including hidden ones. **Esc** from preview lets you edit the selection. With redirected input, enter comma-separated session numbers.
+
+Archived sessions are skipped before the latest-N limit, even when you choose all eligible sessions. Archived destination copies are protected from overwrite by default. Press **Space** on the range screen or pass `--include-archived` to include them. A copied archived session stays archived.
 
 ### Commands
 
@@ -139,8 +145,14 @@ go install ./cmd/claude-tg
 2. 等待任务结束，**在预览前完全退出 Claude 桌面版和命令行**。Windows 用户请检查系统托盘，关闭窗口后程序可能仍在后台运行。
 3. 运行 `claude-tg --zh` 打开中文向导，或用 `claude-tg` 打开英文向导。用方向键选择来源和接收账号。「当前命令行」与「桌面版上次使用」可能不同。
 4. 用 **↑ ↓** 选择，**Enter** 继续。先选普通文本复制、完整复制或移动，再选跳过或备份后覆盖。选择范围时，用 **← →** 调整天数或条数，也可直接输入数字。默认复制最近 2 天的普通文本并跳过已有副本。**Esc** 返回上一步，**q** 退出。
-5. 核对方向、数量和标题，用 **← →** 翻页。默认选中「重新选择范围」，按 **↓** 选中执行项，再按 **Enter** 才会开始。没有匹配时可以改范围，也可在出现提示时直接预览最新 5 条。输入或输出被重定向时，程序改用编号提示，输入 `YES` 才会执行。
+5. 核对方向、数量和标题，用 **← →** 翻页。默认返回修改选择，按 **↓** 选中执行项，再按 **Enter** 才会开始。没有匹配时可以改范围，也可在出现提示时直接预览最新 5 条。输入或输出被重定向时，程序改用编号提示，输入 `YES` 才会执行。
 6. 进度条显示完成条数、百分比和耗时。完成后重新打开桌面版，登录接收账号。进度达到 100% 表示本地文件操作完成，还需在桌面版核对项目分组、归档状态和筛选条件。
+
+### 手动多选
+
+在范围菜单选 **手动多选**，可以从全部符合条件的会话里挑选，不受天数或条数限制。用 **↑ ↓** 移动，**← →** 翻页，**空格** 勾选或取消。按 **/** 搜索标题或项目路径，按 **Enter** 完成搜索。**Esc** 清除筛选。搜索和翻页会保留勾选，**Tab** 切换「仅看已选」。按 **Enter** 预览全部已选会话，包括搜索结果之外的勾选项。预览时按 **Esc** 可返回修改。输入重定向时，用逗号分隔多个会话编号。
+
+默认跳过已归档的会话，选「全部」也会跳过，归档会话不占最新 N 条的名额。默认也不会覆盖目标账号里已归档的副本。如需包含归档，在范围菜单按 **空格** 切换，或添加 `--include-archived`。归档会话复制后仍处于归档状态。
 
 ### 常用命令
 
